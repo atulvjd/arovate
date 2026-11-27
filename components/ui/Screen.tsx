@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle, ScrollView, StyleProp } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
 import { Theme } from '../../constants/theme';
 
 type ScreenProps = {
@@ -11,62 +12,15 @@ type ScreenProps = {
   footerInset?: number;
 };
 
-const Screen: React.FC<ScreenProps> = ({
-  children,
-  style,
-  contentStyle,
-  scrollable = true,
-  footerInset = 0,
-}) => {
+export default function Screen({ children, style, contentStyle, scrollable = false, footerInset = 0 }: ScreenProps) {
   const insets = useSafeAreaInsets();
-
-  if (scrollable) {
-    return (
-      <View style={[styles.container, style]}>
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top, paddingBottom: footerInset + insets.bottom },
-            contentStyle,
-          ]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {children}
-        </ScrollView>
-      </View>
-    );
-  }
-
-  return (
-    <View style={[styles.container, style]}>
-      <View
-        style={[
-          styles.content,
-          { paddingTop: insets.top, paddingBottom: footerInset + insets.bottom },
-          contentStyle,
-        ]}
-      >
-        {children}
-      </View>
-    </View>
-  );
-};
-
+  const headerHeight = useHeaderHeight();
+  const content = [styles.content, { paddingTop: headerHeight > 0 ? 0 : insets.top, paddingBottom: footerInset + insets.bottom }, contentStyle];
+  return <View style={[styles.container, style]}>
+    {scrollable ? <ScrollView contentContainerStyle={content} keyboardShouldPersistTaps="handled">{children}</ScrollView> : <View style={[...content, { flex: 1 }]}>{children}</View>}
+  </View>;
+}
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Theme.colors.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  content: {
-    flexGrow: 1,
-    padding: Theme.spacing.md,
-    gap: Theme.spacing.md,
-  },
+  container: { flex: 1, backgroundColor: Theme.colors.background },
+  content: { flexGrow: 1 },
 });
-
-export default Screen;

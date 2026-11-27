@@ -1,6 +1,6 @@
 // UI Revamp - New AppButton component
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle, View } from 'react-native';
+import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle, View, StyleProp, ActivityIndicator } from 'react-native';
 import { Theme } from '@/constants/theme';
 
 type Variant = 'primary' | 'secondary' | 'ghost';
@@ -9,8 +9,10 @@ interface AppButtonProps {
   title: string;
   onPress: () => void;
   variant?: Variant;
-  style?: ViewStyle;
-  textStyle?: TextStyle;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
+  disabled?: boolean;
+  loading?: boolean;
   icon?: React.ReactNode;
   iconPosition?: 'left' | 'right';
   fullWidth?: boolean;
@@ -19,6 +21,8 @@ interface AppButtonProps {
 const AppButton: React.FC<AppButtonProps> = ({
   title,
   onPress,
+  disabled = false,
+  loading = false,
   variant = 'primary',
   style,
   textStyle,
@@ -28,7 +32,8 @@ const AppButton: React.FC<AppButtonProps> = ({
 }) => {
   const iconElement = icon ? <View style={styles.iconSlot}>{icon}</View> : null;
   return (
-    <TouchableOpacity style={[styles.button, styles[variant], fullWidth && styles.fullWidth, style]} onPress={onPress}>
+    <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: disabled || loading, busy: loading }} disabled={disabled || loading} style={[styles.button, styles[variant], fullWidth && styles.fullWidth, style, (disabled || loading) && { opacity: 0.5 }]} onPress={onPress}>
+      {loading ? <ActivityIndicator color={variant === 'ghost' ? Theme.colors.primary : Theme.colors.white} /> : null}
       {iconPosition === 'left' ? iconElement : null}
       <Text style={[styles.text, styles[`${variant}Text`], textStyle]}>{title}</Text>
       {iconPosition === 'right' ? iconElement : null}

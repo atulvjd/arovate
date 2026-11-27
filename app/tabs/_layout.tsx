@@ -4,10 +4,11 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Theme } from '../../constants/theme';
 import { TAB_BAR_OVERLAY_HEIGHT } from '../../constants/layout';
-import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAppStore } from '../../src/store/use-app-store';
+
+type BottomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 const CustomTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) => {
   const { sosActive } = useAppStore();

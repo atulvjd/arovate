@@ -10,14 +10,16 @@ type Props = {
 };
 
 const PanicSlider: React.FC<Props> = ({ label, onActivate, duration = 2200 }) => {
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isPressing, setIsPressing] = useState(false);
   const [completed, setCompleted] = useState(false);
 
   useEffect(() => {
     return () => {
       animationRef.current?.stop();
+      if (resetTimer.current) clearTimeout(resetTimer.current);
     };
   }, []);
 
@@ -33,7 +35,7 @@ const PanicSlider: React.FC<Props> = ({ label, onActivate, duration = 2200 }) =>
         setCompleted(true);
         setIsPressing(false);
         onActivate?.();
-        setTimeout(() => {
+        resetTimer.current = setTimeout(() => {
           Animated.timing(progress, {
             toValue: 0,
             duration: 350,
@@ -68,7 +70,7 @@ const PanicSlider: React.FC<Props> = ({ label, onActivate, duration = 2200 }) =>
   });
 
   return (
-    <Pressable onPressIn={handlePressIn} onPressOut={handlePressOut} style={styles.pressable}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Press and hold for two seconds to activate" onPressIn={handlePressIn} onPressOut={handlePressOut} style={styles.pressable}>
       <View style={styles.track}>
         <Animated.View style={[styles.fill, { width: widthInterpolation, backgroundColor }]} />
         <View style={styles.content}>
@@ -78,7 +80,7 @@ const PanicSlider: React.FC<Props> = ({ label, onActivate, duration = 2200 }) =>
             color={isPressing || completed ? Theme.colors.white : Theme.colors.emergency}
           />
           <Text style={[styles.text, (isPressing || completed) && styles.textActive]}>
-            {completed ? 'SOS Dispatched!' : isPressing ? 'Keep holding...' : label}
+            {completed ? 'SOS started' : isPressing ? 'Keep holding...' : label}
           </Text>
         </View>
       </View>
@@ -100,7 +102,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.colors.emergency,
   },
   fill: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   content: {
     flexDirection: 'row',

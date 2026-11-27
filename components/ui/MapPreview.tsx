@@ -30,9 +30,10 @@ type Props = {
   markers?: MarkerConfig[];
   circles?: CircleConfig[];
   height?: number;
+  interactive?: boolean;
 };
 
-const MapPreview: React.FC<Props> = ({ region, markers = [], circles = [], height = 220 }) => {
+const MapPreview: React.FC<Props> = ({ region, markers = [], circles = [], height = 220, interactive = false }) => {
   const [nativeMaps, setNativeMaps] = useState<NativeMapComponents | null>(null);
 
   useEffect(() => {
@@ -72,7 +73,7 @@ const MapPreview: React.FC<Props> = ({ region, markers = [], circles = [], heigh
 
   return (
     <View style={[styles.nativeWrapper, { height }]}>
-      <MapView style={StyleSheet.absoluteFillObject} initialRegion={region} pointerEvents="none">
+      <MapView key={`${region.latitude}-${region.longitude}`} style={StyleSheet.absoluteFill} initialRegion={region} pointerEvents={interactive ? 'auto' : 'none'}>
         {circles.map((circle) => (
           <Circle
             key={circle.id}
