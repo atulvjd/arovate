@@ -1,3 +1,4 @@
+import { uniqueId } from '../lib/validation';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,7 +8,8 @@ export type Trip = {
   city: string;
   startDate: string;
   endDate: string;
-  riskLevel: 'low' | 'medium' | 'high';
+  riskLevel: 'low' | 'medium' | 'high' | 'unknown';
+  interests?: string[];
   checklist: {
     id: string;
     task: string;
@@ -29,6 +31,9 @@ export type IncidentReport = {
   location: string;
   description: string;
   timestamp: string;
+  latitude?: number;
+  longitude?: number;
+  status?: 'local' | 'pending';
 };
 
 export type SavedPlace = {
@@ -168,6 +173,13 @@ type DeepPartialUserProfile = Partial<Omit<UserProfile, 'emergencyContact' | 'me
   familyContacts?: FamilyContact[];
 };
 
+export type SafetyCheckIn = {
+  id: string;
+  deadline: string;
+  contact: TrustedContact;
+  notificationId: string | null;
+};
+
 type AppState = {
   onboardingCompleted: boolean;
   theme: 'light' | 'dark';
@@ -178,6 +190,10 @@ type AppState = {
   trustedContacts: TrustedContact[];
   incidentReports: IncidentReport[];
   savedPlaces: SavedPlace[];
+  recordings: { id: string; uri: string; createdAt: string }[];
+  checkIn: SafetyCheckIn | null;
+  lastCheckIn: string | null;
+  sosId: string | null;
   sosActive: boolean;
   sosStartTime: string | null;
   locationSharingActive: boolean;
@@ -188,6 +204,13 @@ type AppActions = {
   setTheme: (theme: 'light' | 'dark') => void;
   setLanguage: (language: LanguageCode) => void;
   addTrip: (trip: Trip) => void;
+  removeTrip: (id: string) => void;
+  toggleTripTask: (tripId: string, taskId: string) => void;
+  addRecording: (uri: string) => void;
+  removeRecording: (id: string) => void;
+  setCheckIn: (checkIn: SafetyCheckIn | null) => void;
+  markSafe: () => void;
+  updateReportStatus: (id: string, status: 'local' | 'pending') => void;
   addTrustedContact: (contact: TrustedContact) => void;
   updateTrustedContact: (contact: TrustedContact) => void;
   removeTrustedContact: (id: string) => void;
@@ -221,19 +244,23 @@ export const useAppStore = create<AppState & AppActions>()(
       onboardingCompleted: false,
       theme: 'light',
       language: 'en',
+      recordings: [],
+      checkIn: null,
+      lastCheckIn: null,
+      sosId: null,
       sosActive: false,
       sosStartTime: null,
       locationSharingActive: false,
       
       sosSettings: {
-        shakeToSOS: true,
+        shakeToSOS: false,
         shakeSensitivity: 'medium',
-        autoLocationShare: true,
+        autoLocationShare: false,
         locationShareInterval: 5,
         silentSOSEnabled: true,
-        audioRecordOnSOS: true,
+        audioRecordOnSOS: false,
         videoRecordOnSOS: false,
-        sirenOnSOS: true,
+        sirenOnSOS: false,
         autoCallEmergency: true,
         emergencyNumber: '112',
         fakeCallEnabled: true,
@@ -321,6 +348,15 @@ export const useAppStore = create<AppState & AppActions>()(
       setTheme: (theme) => set({ theme }),
       setLanguage: (language) => set({ language }),
       
+      addRecording: (uri) => set(state => ({ recordings: state.recordings.some(recording => recording.uri === uri) ? state.recordings : [{ id: uniqueId(), uri, createdAt: new Date().toISOString() }, ...state.recordings] })),
+      removeRecording: (id) => set(state => ({ recordings: state.recordings.filter(recording => recording.id !== id) })),
+      setCheckIn: (checkIn) => set({ checkIn }),
+      markSafe: () => set({ checkIn: null, lastCheckIn: new Date().toISOString() }),
+      removeTrip: (id) => set(state => ({ trips: state.trips.filter(trip => trip.id !== id) })),
+      toggleTripTask: (tripId, taskId) => set(state => ({ trips: state.trips.map(trip => trip.id !== tripId ? trip : {
+        ...trip, checklist: trip.checklist.map(task => task.id !== taskId ? task : { ...task, completed: !task.completed }),
+      }) })),
+      updateReportStatus: (id, status) => set(state => ({ incidentReports: state.incidentReports.map(report => report.id === id ? { ...report, status } : report) })),
       addTrip: (trip) => set((state) => ({ trips: [...state.trips, trip] })),
       
       addTrustedContact: (contact) =>
@@ -377,15 +413,17 @@ export const useAppStore = create<AppState & AppActions>()(
         
       triggerSOS: () =>
         set({
+          sosId: uniqueId(),
           sosActive: true,
           sosStartTime: new Date().toISOString(),
-          locationSharingActive: true,
+          locationSharingActive: false,
         }),
         
       deactivateSOS: () =>
         set({
           sosActive: false,
           sosStartTime: null,
+          locationSharingActive: false,
         }),
         
       toggleLocationSharing: () =>
