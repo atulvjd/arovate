@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
@@ -13,10 +13,15 @@ import { useAppStore } from '../../src/store/use-app-store';
 
 const TripsScreen = () => {
   const router = useRouter();
-  const { trips } = useAppStore();
+  const { trips, toggleTripTask, removeTrip } = useAppStore();
 
-  const activeTrips = trips.filter((trip) => new Date(trip.endDate) >= new Date());
-  const archivedTrips = trips.filter((trip) => new Date(trip.endDate) < new Date());
+  const today = new Date();
+  const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const activeTrips = trips.filter((trip) => trip.endDate >= localDate);
+  const archivedTrips = trips.filter((trip) => trip.endDate < localDate);
+  const confirmDelete = (id: string) => Alert.alert('Delete trip?', 'This removes the trip and its checklist from this device.', [
+    { text: 'Keep trip', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => removeTrip(id) },
+  ]);
 
   return (
     <Screen style={styles.screen}>
@@ -50,10 +55,10 @@ const TripsScreen = () => {
           <AppButton title="Plan a trip" variant="ghost" onPress={() => router.push('/screens/PlanTrip')} style={styles.heroButton} />
         </LinearGradient>
 
-        <SectionHeader title="Current plans" subtitle="Auto-syncs with alerts and safe spots" icon="map-outline" />
+        <SectionHeader title="Current plans" subtitle="Plans saved on this device" icon="map-outline" />
         {activeTrips.length === 0 ? (
           <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No planned trips. Add one to unlock hyperlocal intel.</Text>
+            <Text style={styles.emptyText}>No planned trips. Add a city and dates to create your preparation checklist.</Text>
           </Card>
         ) : (
           activeTrips.map((trip) => (
@@ -66,37 +71,38 @@ const TripsScreen = () => {
                   </Text>
                 </View>
                 <View style={[styles.riskBadge, riskVariants[trip.riskLevel]]}>
-                  <Text style={styles.riskLabel}>{trip.riskLevel.toUpperCase()}</Text>
+                  <Text style={styles.riskLabel}>{trip.riskLevel === 'unknown' ? 'NOT ASSESSED' : trip.riskLevel.toUpperCase()}</Text>
                 </View>
               </View>
               {trip.checklist.length > 0 ? (
                 <View style={styles.checklist}>
-                  {trip.checklist.slice(0, 3).map((item) => (
-                    <View key={item.id} style={styles.checkItem}>
+                  {trip.checklist.map((item) => (
+                    <TouchableOpacity key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: item.completed }} onPress={() => toggleTripTask(trip.id, item.id)} style={styles.checkItem}>
                       <Ionicons
                         name={item.completed ? 'checkmark-circle' : 'ellipse-outline'}
                         size={18}
                         color={item.completed ? Theme.colors.success : Theme.colors.subtleText}
                       />
                       <Text style={styles.checkLabel}>{item.task}</Text>
-                    </View>
+                    </TouchableOpacity>
                   ))}
                 </View>
               ) : (
                 <Text style={styles.checkEmpty}>Add pre-departure tasks so nothing slips.</Text>
               )}
+              <AppButton title="Delete trip" variant="ghost" onPress={() => confirmDelete(trip.id)} style={{ marginTop: 16 }} />
             </Card>
           ))
         )}
 
-        <SectionHeader title="Past trips" subtitle="Tap to revisit notes & reports" icon="albums-outline" />
+        <SectionHeader title="Past trips" subtitle="Completed journeys" icon="albums-outline" />
         {archivedTrips.length === 0 ? (
           <Card style={styles.emptyCard}>
             <Text style={styles.emptyText}>No archived trips yet.</Text>
           </Card>
         ) : (
           archivedTrips.map((trip) => (
-            <TouchableOpacity key={trip.id} onPress={() => router.push('/tabs/profile')}>
+            <View key={trip.id}>
               <Card style={styles.tripCard}>
                 <View style={styles.tripHeader}>
                   <View>
@@ -107,9 +113,10 @@ const TripsScreen = () => {
                   </View>
                   <Ionicons name="chevron-forward-outline" size={20} color={Theme.colors.subtleText} />
                 </View>
-                <Text style={styles.pastSummary}>Reports logged: {trip.checklist.length}</Text>
+                <Text style={styles.pastSummary}>Checklist completed: {trip.checklist.filter(task => task.completed).length}/{trip.checklist.length}</Text>
+                <AppButton title="Delete trip" variant="ghost" onPress={() => confirmDelete(trip.id)} />
               </Card>
-            </TouchableOpacity>
+            </View>
           ))
         )}
       </ScrollView>
@@ -236,7 +243,8 @@ const styles = StyleSheet.create({
   },
 });
 
-const riskVariants: Record<'low' | 'medium' | 'high', StyleProp<ViewStyle>> = {
+const riskVariants: Record<'low' | 'medium' | 'high' | 'unknown', StyleProp<ViewStyle>> = {
+  unknown: { backgroundColor: Theme.colors.lightGray },
   low: styles.riskLow,
   medium: styles.riskMedium,
   high: styles.riskHigh,

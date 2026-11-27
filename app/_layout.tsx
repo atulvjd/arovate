@@ -2,21 +2,25 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useCheckInNotifications } from '../src/hooks/use-checkin-notifications';
 import { Theme } from '../constants/theme';
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     'Roboto-Regular': require('../assets/fonts/Roboto-Regular.ttf'),
     'Roboto-Bold': require('../assets/fonts/Roboto-Bold.ttf'),
   });
 
-  if (!fontsLoaded) {
+  useCheckInNotifications(fontsLoaded || !!fontError);
+
+  if (!fontsLoaded && !fontError) {
     return null; // Or a loading screen
   }
 
   return (
     <SafeAreaProvider>
-      <Stack>
+      <Stack screenOptions={{ headerStyle: { backgroundColor: Theme.colors.background }, headerTintColor: Theme.colors.text }}>
+        <Stack.Screen name="screens/Account" options={{ title: 'Account & backup' }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="screens/Permissions" options={{ headerShown: false }} />
         <Stack.Screen
@@ -50,7 +54,7 @@ export default function RootLayout() {
           name="screens/TravelRoutes"
           options={{
             headerShown: true,
-            headerTitle: 'Safer routes',
+            headerTitle: 'Directions',
             headerStyle: { backgroundColor: Theme.colors.background },
             headerTitleStyle: {
               fontFamily: Theme.font.family.sansBold,
@@ -63,7 +67,7 @@ export default function RootLayout() {
           name="screens/Reports"
           options={{
             headerShown: true,
-            headerTitle: 'Live reports',
+            headerTitle: 'Your reports',
             headerStyle: { backgroundColor: Theme.colors.background },
             headerTitleStyle: {
               fontFamily: Theme.font.family.sansBold,
@@ -76,7 +80,7 @@ export default function RootLayout() {
           name="screens/Trips"
           options={{
             headerShown: true,
-            headerTitle: 'Trips cockpit',
+            headerTitle: 'Your trips',
             headerStyle: { backgroundColor: Theme.colors.background },
             headerTitleStyle: {
               fontFamily: Theme.font.family.sansBold,

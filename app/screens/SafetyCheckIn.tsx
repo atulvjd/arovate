@@ -1,194 +1,96 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
-import { useNavigation } from 'expo-router';
-
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import AppButton from '@/components/ui/AppButton';
-import { Card } from '@/components/ui/Card';
-import { useAppStore, TrustedContact } from '@/src/store/use-app-store';
-import { Theme } from '@/constants/theme';
-
-const DURATION_OPTIONS = [5, 10, 15, 30, 45, 60]; // in minutes
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, Alert, Platform, AppState } from 'react-native';
+import { useNavigation, useRouter } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import AppButton from '../../components/ui/AppButton';
+import Card from '../../components/ui/Card';
+import Screen from '../../components/ui/Screen';
+import { useAppStore } from '../../src/store/use-app-store';
+import { Theme } from '../../constants/theme';
+import { composeSMS, safetyMessage } from '../../src/lib/safety-actions';
+import { errorMessage } from '../../src/lib/api';
+import { uniqueId } from '../../src/lib/validation';
 
 export default function SafetyCheckInScreen() {
   const navigation = useNavigation();
-  const { trustedContacts } = useAppStore();
-  const [duration, setDuration] = useState<number | null>(null);
-  const [contact, setContact] = useState<TrustedContact | null>(null);
-  const [isActive, setIsActive] = useState(false);
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const router = useRouter();
+  const { trustedContacts, checkIn, setCheckIn, markSafe } = useAppStore();
+  const [duration, setDuration] = useState(15);
+  const [contactId, setContactId] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const [busy, setBusy] = useState(false);
+  const contact = trustedContacts.find(item => item.id === contactId);
+  const timeLeft = checkIn ? Math.max(0, Math.ceil((Date.parse(checkIn.deadline) - now) / 1000)) : 0;
 
+  useEffect(() => { navigation.setOptions({ title: 'Safety Check-in' }); }, [navigation]);
   useEffect(() => {
-    navigation.setOptions({ title: 'Safety Check-in' });
-  }, [navigation]);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const subscription = AppState.addEventListener('change', () => setNow(Date.now()));
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, []);
 
-  useEffect(() => {
-    if (!isActive || timeLeft === null) return;
-
-    if (timeLeft <= 0) {
-      setIsActive(false);
-      // Simulate sending an alert
-      console.log(`!!! ALERT !!! Time expired. Sending notification to ${contact?.name} with last known location.`);
-      Alert.alert(
-        'Check-in Expired',
-        `An alert has been sent to ${contact?.name} with your location.`,
-        [{ text: 'OK', onPress: () => navigation.goBack() }]
-      );
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setTimeLeft(prevTime => (prevTime ? prevTime - 1 : 0));
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [isActive, timeLeft, contact, navigation]);
-
-  const handleStartCheckIn = () => {
-    if (!duration || !contact) {
-      Alert.alert('Missing Information', 'Please select a duration and a contact.');
-      return;
-    }
-    const durationInSeconds = duration * 60;
-    setTimeLeft(durationInSeconds);
-    setIsActive(true);
+  const start = async () => {
+    if (!contact || busy) return;
+    setBusy(true);
+    const deadline = new Date(Date.now() + duration * 60000);
+    let notificationId: string | null = null;
+    try {
+      if (Platform.OS !== 'web') {
+        if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('check-ins', { name: 'Safety check-ins', importance: Notifications.AndroidImportance.HIGH });
+        const permission = await Notifications.requestPermissionsAsync();
+        if (permission.granted) notificationId = await Notifications.scheduleNotificationAsync({
+          content: { title: 'Time to check in', body: `Mark yourself safe or message ${contact.name}. No message is sent automatically.`, data: { route: '/screens/SafetyCheckIn' } },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: deadline, channelId: 'check-ins' },
+        });
+      }
+    } catch { /* Persist a usable foreground timer even when scheduling is unavailable. */ }
+    setCheckIn({ id: uniqueId(), deadline: deadline.toISOString(), contact, notificationId });
+    setNow(Date.now());
+    setBusy(false);
+    if (!notificationId) Alert.alert('Timer started', 'Notifications are unavailable. Keep the app open to see your countdown. Contacts are not notified automatically.');
   };
 
-  const handleMarkAsSafe = () => {
-    setIsActive(false);
-    setTimeLeft(null);
-    Alert.alert('You are Safe', 'Your safety check-in has been cancelled.');
-    navigation.goBack();
+  const finish = async () => {
+    if (busy || !checkIn) return;
+    setBusy(true);
+    try {
+      if (checkIn.notificationId && Platform.OS !== 'web') await Notifications.cancelScheduledNotificationAsync(checkIn.notificationId);
+      markSafe();
+      Alert.alert('Marked safe', 'The reminder is cancelled. You can share an update separately.');
+    } catch (error) { Alert.alert('Could not cancel reminder', errorMessage(error)); }
+    finally { setBusy(false); }
+  };
+  const messageContact = async () => {
+    if (!checkIn || busy) return;
+    setBusy(true);
+    try {
+      await composeSMS(checkIn.contact.phone, await safetyMessage(timeLeft > 0 ? 'I am checking in. Please keep in touch with me.' : 'My safety check-in is overdue. Please contact me to check that I am safe.'));
+    } catch (error) { Alert.alert('Could not open message', errorMessage(error)); }
+    finally { setBusy(false); }
   };
 
-  const formatTime = (seconds: number) => {
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
-  };
-  
-  const headerText = useMemo(() => {
-    if (isActive) return 'Check-in in Progress';
-    return 'Start a New Safety Check-in';
-    }, [isActive]);
-
-  return (
-    <ThemedView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <ThemedText type="title" style={styles.header}>{headerText}</ThemedText>
-
-        {isActive && timeLeft !== null ? (
-          <View style={styles.timerContainer}>
-            <ThemedText style={styles.timerIntro}>Time remaining until alert:</ThemedText>
-            <ThemedText style={styles.timer}>{formatTime(timeLeft)}</ThemedText>
-            <AppButton title="I'm Safe" onPress={handleMarkAsSafe} />
-          </View>
-        ) : (
-          <>
-            <Card style={styles.card}>
-              <ThemedText type="subtitle" style={styles.cardHeader}>1. Select Duration</ThemedText>
-              <View style={styles.optionsContainer}>
-                {DURATION_OPTIONS.map(min => (
-                  <AppButton
-                    key={min}
-                    title={`${min} min`}
-                    onPress={() => setDuration(min)}
-                    style={[styles.optionButton, duration === min && styles.selectedOption]}
-                    textStyle={duration === min ? styles.selectedOptionText : {}}
-                  />
-                ))}
-              </View>
-            </Card>
-
-            <Card style={styles.card}>
-              <ThemedText type="subtitle" style={styles.cardHeader}>2. Select Contact</ThemedText>
-              {trustedContacts.length > 0 ? (
-                <View style={styles.optionsContainer}>
-                  {trustedContacts.map(c => (
-                    <AppButton
-                      key={c.id}
-                      title={c.name}
-                      onPress={() => setContact(c)}
-                      style={[styles.optionButton, contact?.id === c.id && styles.selectedOption]}
-                      textStyle={contact?.id === c.id ? styles.selectedOptionText : {}}
-                    />
-                  ))}
-                </View>
-              ) : (
-                <ThemedText style={styles.noContactsText}>
-                  Please add a trusted contact from the home screen first.
-                </ThemedText>
-              )}
-            </Card>
-
-            <AppButton
-              title="Start Safety Check-in"
-              onPress={handleStartCheckIn}
-              disabled={!duration || !contact}
-              style={styles.startButton}
-            />
-          </>
-        )}
-      </ScrollView>
-    </ThemedView>
-  );
+  return <Screen><ScrollView contentContainerStyle={styles.content}>
+    <Text style={styles.title}>{checkIn ? (timeLeft === 0 ? 'Check-in overdue' : 'Check-in in progress') : 'Set a check-in reminder'}</Text>
+    <Text style={styles.description}>This reminder is for you. To notify a contact, open a message and send it yourself.</Text>
+    {checkIn ? <Card style={styles.card}>
+      <Text style={styles.timer}>{Math.floor(timeLeft / 60).toString().padStart(2, '0')}:{(timeLeft % 60).toString().padStart(2, '0')}</Text>
+      <Text style={styles.description}>Due {new Date(checkIn.deadline).toLocaleString()} · Contact: {checkIn.contact.name}</Text>
+      <AppButton title="I'm safe — finish check-in" loading={busy} onPress={finish} />
+      <AppButton title={`Message ${checkIn.contact.name}`} variant="ghost" disabled={busy} onPress={messageContact} />
+    </Card> : <>
+      <Card style={styles.card}><Text style={styles.subtitle}>Remind me after</Text><View style={styles.options}>
+        {[5, 10, 15, 30, 45, 60].map(minutes => <AppButton key={minutes} title={`${minutes} min`} variant={duration === minutes ? 'primary' : 'ghost'} onPress={() => setDuration(minutes)} />)}
+      </View></Card>
+      <Card style={styles.card}><Text style={styles.subtitle}>Choose a contact</Text>
+        {trustedContacts.map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === contactId ? 'primary' : 'ghost'} onPress={() => setContactId(item.id)} />)}
+        <AppButton title="Manage contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
+      </Card>
+      <AppButton title="Start check-in" loading={busy} disabled={!contact} onPress={start} />
+    </>}
+  </ScrollView></Screen>;
 }
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: Theme.spacing.md,
-  },
-  header: {
-    textAlign: 'center',
-    marginBottom: Theme.spacing.md,
-  },
-  card: {
-    marginBottom: Theme.spacing.md,
-  },
-  cardHeader: {
-    marginBottom: Theme.spacing.md,
-  },
-  optionsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Theme.spacing.md,
-  },
-  optionButton: {
-    backgroundColor: Theme.colors.card,
-    borderColor: Theme.colors.border,
-    borderWidth: 1,
-  },
-  selectedOption: {
-    backgroundColor: Theme.colors.primary,
-    borderColor: Theme.colors.primary,
-  },
-  selectedOptionText: {
-      color: Theme.colors.white,
-  },
-  startButton: {
-    marginTop: Theme.spacing.md,
-  },
-  timerContainer: {
-    alignItems: 'center',
-    padding: Theme.spacing.md * 2,
-  },
-  timerIntro: {
-    fontSize: 16,
-    marginBottom: Theme.spacing.md,
-  },
-  timer: {
-    fontSize: 64,
-    fontWeight: 'bold',
-    marginVertical: Theme.spacing.md,
-  },
-  noContactsText: {
-    textAlign: 'center',
-    color: Theme.colors.subtleText,
-    marginVertical: Theme.spacing.md,
-  }
+  content: { padding: 16, gap: 20 }, title: { fontSize: 26, fontWeight: '700', color: Theme.colors.text },
+  description: { color: Theme.colors.subtleText, lineHeight: 23 }, subtitle: { color: Theme.colors.text, fontWeight: '700', fontSize: 18 },
+  card: { gap: 16 }, options: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, timer: { fontSize: 56, textAlign: 'center', color: Theme.colors.primary },
 });

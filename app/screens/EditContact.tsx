@@ -14,41 +14,30 @@ export default function EditContactScreen() {
   const params = useLocalSearchParams();
   const { addTrustedContact, updateTrustedContact, trustedContacts } = useAppStore();
 
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [isEditMode, setIsEditMode] = useState(false);
-  const [contactId, setContactId] = useState<string | null>(null);
+  const contactId = typeof params.contactId === 'string' ? params.contactId : null;
+  const existingContact = trustedContacts.find(c => c.id === contactId);
+  const isEditMode = !!existingContact;
+  const [name, setName] = useState(existingContact?.name ?? '');
+  const [phone, setPhone] = useState(existingContact?.phone ?? '');
 
   useEffect(() => {
-    const { contactId: id } = params;
-    if (id && typeof id === 'string') {
-      const existingContact = trustedContacts.find(c => c.id === id);
-      if (existingContact) {
-        setName(existingContact.name);
-        setPhone(existingContact.phone);
-        setContactId(existingContact.id);
-        setIsEditMode(true);
-        navigation.setOptions({ title: 'Edit Contact' });
-      }
-    } else {
-      navigation.setOptions({ title: 'Add New Contact' });
-    }
-  }, [params, trustedContacts, navigation]);
+    navigation.setOptions({ title: isEditMode ? 'Edit Contact' : 'Add New Contact' });
+  }, [isEditMode, navigation]);
 
   const handleSave = () => {
-    if (!name.trim() || !phone.trim()) {
-      Alert.alert('Validation Error', 'Please enter both a name and a phone number.');
+    if (!name.trim() || !/^\+?[0-9 ()-]{7,25}$/.test(phone.trim())) {
+      Alert.alert('Validation Error', 'Enter a name and a valid phone number, including the country code.');
       return;
     }
 
     if (isEditMode && contactId) {
-      const updatedContact: TrustedContact = { id: contactId, name, phone };
+      const updatedContact: TrustedContact = { ...existingContact, id: contactId, name: name.trim(), phone: phone.trim() };
       updateTrustedContact(updatedContact);
     } else {
       const newContact: TrustedContact = {
         id: `contact_${Date.now()}`,
-        name,
-        phone,
+        name: name.trim(),
+        phone: phone.trim(),
       };
       addTrustedContact(newContact);
     }
@@ -65,7 +54,7 @@ export default function EditContactScreen() {
           value={name}
           onChangeText={setName}
           placeholder="Enter contact's name"
-          placeholderTextColor={Colors.light.subtleText}
+          placeholderTextColor={Theme.colors.subtleText}
         />
 
         <ThemedText style={styles.label}>Phone Number</ThemedText>
@@ -75,7 +64,7 @@ export default function EditContactScreen() {
           onChangeText={setPhone}
           placeholder="Enter phone number"
           keyboardType="phone-pad"
-          placeholderTextColor={Colors.light.subtleText}
+          placeholderTextColor={Theme.colors.subtleText}
         />
 
         <AppButton

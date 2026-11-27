@@ -1,186 +1,53 @@
-// UI Revamp – new Settings screen layout and styles.
-import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { View, Text, StyleSheet, Switch, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { File } from 'expo-file-system';
+import AppButton from '../../components/ui/AppButton';
+import Screen from '../../components/ui/Screen';
+import Card from '../../components/ui/Card';
 import { Theme } from '../../constants/theme';
 import { useAppStore } from '../../src/store/use-app-store';
-import Screen from '../../components/ui/Screen'; // UI Revamp - Use new Screen component
-import Card from '../../components/ui/Card'; // UI Revamp - Use new Card component
-import { SUPPORTED_LANGUAGES, useTranslate } from '../../src/hooks/use-translate';
+import { errorMessage } from '../../src/lib/api';
 
-const SettingsScreen = () => {
-  const t = useTranslate();
-  const { theme, setTheme, language, setLanguage } = useAppStore();
-
-  const toggleTheme = () => {
-    setTheme(theme === 'light' ? 'dark' : 'light');
-  };
-
-  return (
-    <Screen style={styles.screen}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View style={styles.hero}>
-          <View style={styles.heroBadge}>
-            <Ionicons name="settings-outline" size={18} color={Theme.colors.primary} />
-            <Text style={styles.heroBadgeText}>Control room</Text>
-          </View>
-          <Text style={styles.heroSubtitle}>{t('settings.multiLanguageLabel')}</Text>
-        </View>
-
-        <View style={styles.sectionContainer}>
-          <Text style={styles.sectionTitle}>{t('settings.display')}</Text>
-          <Card style={styles.card}>
-            <View style={styles.item}>
-              <Text style={styles.itemText}>{t('settings.darkMode')}</Text>
-              <Switch
-                trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primary }}
-                thumbColor={Platform.OS === 'android' ? Theme.colors.white : Theme.colors.white} // UI Revamp - Consistent thumb color
-                ios_backgroundColor={Theme.colors.lightGray} // UI Revamp - iOS background color
-                onValueChange={toggleTheme}
-                value={theme === 'dark'}
-              />
-            </View>
-          </Card>
-        </View>
-
-        <View style={styles.sectionContainer}>
-          <Text style={styles.sectionTitle}>{t('settings.language')}</Text>
-          <Text style={styles.sectionHelper}>{t('settings.multiLanguageLabel')}</Text>
-          <Card style={styles.card}>
-            {SUPPORTED_LANGUAGES.map((lang, index) => (
-              <View key={lang.id}>
-                <TouchableOpacity style={styles.languageOption} onPress={() => setLanguage(lang.id)}>
-                  <View>
-                    <Text style={styles.languageLabel}>{lang.label}</Text>
-                    <Text style={styles.languageSub}>{lang.id.toUpperCase()}</Text>
-                  </View>
-                  <View style={[styles.radioOuter, language === lang.id && styles.radioOuterActive]}>
-                    {language === lang.id ? <View style={styles.radioInner} /> : null}
-                  </View>
-                </TouchableOpacity>
-                {index < SUPPORTED_LANGUAGES.length - 1 ? <View style={styles.separator} /> : null}
-              </View>
-            ))}
-          </Card>
-        </View>
-
-        <View style={styles.sectionContainer}>
-          <Text style={styles.sectionTitle}>Legal</Text>
-          <Card style={styles.card}>
-            <TouchableOpacity style={styles.item} onPress={() => {}}>
-              <Text style={styles.itemText}>Terms of Service</Text>
-              <Ionicons name="chevron-forward-outline" size={24} color={Theme.colors.subtleText} />
-            </TouchableOpacity>
-            <View style={styles.separator} />
-            <TouchableOpacity style={styles.item} onPress={() => {}}>
-              <Text style={styles.itemText}>Privacy Policy</Text>
-              <Ionicons name="chevron-forward-outline" size={24} color={Theme.colors.subtleText} />
-            </TouchableOpacity>
-          </Card>
-        </View>
-      </ScrollView>
-    </Screen>
-  );
-};
-
+export default function SettingsScreen() {
+  const router = useRouter();
+  const { sosSettings, updateSOSSettings } = useAppStore();
+  const [busy, setBusy] = useState(false);
+  const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account and backup are kept.', [
+    { text: 'Cancel', style: 'cancel' }, { text: 'Delete device data', style: 'destructive', onPress: async () => {
+      setBusy(true);
+      try {
+        const state = useAppStore.getState();
+        if (state.checkIn?.notificationId && Platform.OS !== 'web') await Notifications.cancelScheduledNotificationAsync(state.checkIn.notificationId);
+        for (const recording of state.recordings) {
+          if (Platform.OS !== 'web') { const file = new File(recording.uri); if (file.exists) file.delete(); }
+        }
+        useAppStore.setState(useAppStore.getInitialState(), true);
+        router.replace('/');
+      } catch (error) { Alert.alert('Could not finish deletion', errorMessage(error)); }
+      finally { setBusy(false); }
+    } },
+  ]);
+  return <Screen><ScrollView contentContainerStyle={styles.content}>
+    <Text style={styles.title}>Settings</Text>
+    <Card style={styles.card}><Text style={styles.subtitle}>Emergency dialer</Text>
+      <View style={styles.row}><Text style={styles.description}>Open the dialer when you activate SOS</Text><Switch accessibilityLabel="Open dialer on SOS" value={sosSettings.autoCallEmergency} onValueChange={value => updateSOSSettings({ autoCallEmergency: value })} /></View>
+      <Text style={styles.description}>You confirm the call on your iPhone. No contact messages are sent automatically.</Text>
+      <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
+    </Card>
+    <Card style={styles.card}><Text style={styles.subtitle}>Permissions</Text><Text style={styles.description}>Enable location for position sharing, microphone access for recording, and notifications for check-in reminders.</Text>
+      <AppButton title="Open device settings" variant="ghost" onPress={() => { void Linking.openSettings().catch(error => Alert.alert('Settings unavailable', errorMessage(error))); }} />
+    </Card>
+    <Card style={styles.card}><Text style={styles.subtitle}>Your data</Text><Text style={styles.description}>Profile details, contacts, trips, reports, and audio files stay on this device until you choose to share or upload them. Your native account session is kept in the iPhone Keychain. Profile data and audio are stored in the app’s local storage.</Text>
+      <Text style={styles.description}>Cloud backups are optional and include your profile and medical details. Audio files and active reminders are excluded. Deleting device data leaves cloud data intact; deleting your cloud account leaves device data intact.</Text>
+      <AppButton title="Account, backup & cloud deletion" onPress={() => router.push('/screens/Account')} />
+      <AppButton title="Delete device data" variant="ghost" loading={busy} onPress={clearDeviceData} />
+    </Card>
+  </ScrollView></Screen>;
+}
 const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: Theme.colors.background,
-  },
-  hero: {
-    paddingHorizontal: Theme.spacing.md,
-    paddingBottom: Theme.spacing.md,
-    gap: Theme.spacing.xs,
-  },
-  heroBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: Theme.spacing.xs,
-    paddingHorizontal: Theme.spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Theme.radius.full,
-    backgroundColor: 'rgba(85,99,255,0.12)',
-  },
-  heroBadgeText: {
-    fontFamily: Theme.font.family.sansBold,
-    color: Theme.colors.primary,
-    fontSize: Theme.font.size.xs,
-    textTransform: 'uppercase',
-  },
-  heroSubtitle: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-  },
-  sectionContainer: {
-    marginBottom: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-  },
-  sectionTitle: {
-    fontSize: Theme.font.size.lg,
-    fontFamily: Theme.font.family.sansBold,
-    color: Theme.colors.text, // UI Revamp - Use theme text color
-    marginBottom: Theme.spacing.md,
-  },
-  sectionHelper: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-    marginBottom: Theme.spacing.sm,
-  },
-  card: {
-    padding: 0, // Card component already has padding, adjust if needed
-  },
-  item: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-  },
-  itemText: {
-    fontSize: Theme.font.size.md,
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.text, // UI Revamp - Use theme text color
-  },
-  languageOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.md,
-  },
-  languageLabel: {
-    fontFamily: Theme.font.family.sansBold,
-    color: Theme.colors.text,
-  },
-  languageSub: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-    fontSize: Theme.font.size.sm,
-  },
-  radioOuter: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: Theme.colors.lightGray,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  radioOuterActive: {
-    borderColor: Theme.colors.primary,
-  },
-  radioInner: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: Theme.colors.primary,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: Theme.colors.lightGray,
-    marginHorizontal: Theme.spacing.md,
-  },
+  content: { padding: 16, gap: 20 }, card: { gap: 16 }, title: { fontSize: 28, fontWeight: '700', color: Theme.colors.text },
+  subtitle: { fontSize: 20, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 24, flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 20 },
 });
-
-export default SettingsScreen;

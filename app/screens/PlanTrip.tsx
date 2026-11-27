@@ -9,7 +9,9 @@ import {
   ScrollView,
   Switch,
   Platform,
+  Alert,
 } from 'react-native';
+import { uniqueId, validateTrip } from '../../src/lib/validation';
 import { Theme } from '../../constants/theme';
 import { useAppStore } from '../../src/store/use-app-store';
 import Screen from '../../components/ui/Screen'; // UI Revamp - Use new Screen component
@@ -30,13 +32,23 @@ const PlanTripScreen = () => {
   });
 
   const handleSave = () => {
+    const validationError = validateTrip(city, startDate.trim(), endDate.trim());
+    if (validationError) { Alert.alert('Check trip details', validationError); return; }
     const newTrip = {
-      id: Math.random().toString(),
-      city,
-      startDate,
-      endDate,
-      riskLevel: 'low' as const, // Defaulting to low for now
-      checklist: [],
+      id: uniqueId(),
+      city: city.trim(),
+      startDate: startDate.trim(),
+      endDate: endDate.trim(),
+      riskLevel: 'unknown' as const,
+      interests: Object.entries(toggles).filter(([, enabled]) => enabled).map(([key]) => key),
+      checklist: [
+        'Save a trusted contact with their country code',
+        'Check your travel documents and insurance',
+        'Save accommodation details for offline use',
+        'Share your itinerary with someone you trust',
+        ...(toggles.nightlife ? ['Plan transport back to your accommodation'] : []),
+        ...(toggles.nature ? ['Check local weather and trail guidance'] : []),
+      ].map(task => ({ id: uniqueId(), task, completed: false })),
     };
     addTrip(newTrip);
     router.back();

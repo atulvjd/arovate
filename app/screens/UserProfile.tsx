@@ -1,7 +1,7 @@
 // Enhanced User Profile with mandatory emergency information
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Alert,
@@ -18,9 +18,7 @@ import { TAB_BAR_OVERLAY_HEIGHT } from '../../constants/layout';
 import { useAppStore } from '../../src/store/use-app-store';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
-import SectionHeader from '../../components/ui/SectionHeader';
 import { Collapsible } from '../../components/ui/collapsible';
-import ProgressBar from '../../components/ui/ProgressBar';
 
 const BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const RELATIONSHIPS = ['Parent', 'Spouse', 'Sibling', 'Child', 'Friend', 'Other'];
@@ -37,18 +35,13 @@ const UserProfileScreen = () => {
     updateSOSSettings,
   } = useAppStore();
 
-  const [activeSection, setActiveSection] = useState<string | null>('essential');
 
   // Calculate profile completion
   const profileCompletion = useMemo(() => {
     const mandatoryFields = [
       userProfile.name,
       userProfile.phone,
-      userProfile.nationality,
-      userProfile.passportNumber,
-      userProfile.familyContacts[0]?.name,
       userProfile.familyContacts[0]?.phone,
-      userProfile.currentHotel,
       userProfile.medicalInfo.bloodType,
     ];
     const filled = mandatoryFields.filter((f) => f && f.trim() !== '').length;
@@ -59,11 +52,7 @@ const UserProfileScreen = () => {
     const missing = [];
     if (!userProfile.name) missing.push('Your Name');
     if (!userProfile.phone) missing.push('Phone Number');
-    if (!userProfile.nationality) missing.push('Nationality');
-    if (!userProfile.passportNumber) missing.push('Passport Number');
-    if (!userProfile.familyContacts[0]?.name) missing.push('Emergency Contact Name');
     if (!userProfile.familyContacts[0]?.phone) missing.push('Emergency Contact Phone');
-    if (!userProfile.currentHotel) missing.push('Current Hotel/Stay');
     if (!userProfile.medicalInfo.bloodType) missing.push('Blood Type');
     return missing;
   };
@@ -82,7 +71,7 @@ const UserProfileScreen = () => {
     <View style={[styles.fieldContainer, options?.multiline && styles.fieldContainerFull]}>
       <View style={styles.fieldLabelRow}>
         <Text style={styles.fieldLabel}>{label}</Text>
-        {options?.required && <Text style={styles.requiredBadge}>Required</Text>}
+        {options?.required && <Text style={styles.requiredBadge}>Suggested</Text>}
       </View>
       <TextInput
         style={[styles.fieldInput, options?.multiline && styles.fieldInputMultiline]}
@@ -106,7 +95,7 @@ const UserProfileScreen = () => {
     <View style={styles.fieldContainer}>
       <View style={styles.fieldLabelRow}>
         <Text style={styles.fieldLabel}>{label}</Text>
-        {required && <Text style={styles.requiredBadge}>Required</Text>}
+        {required && <Text style={styles.requiredBadge}>Suggested</Text>}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
         {options.map((opt) => (
@@ -125,7 +114,7 @@ const UserProfileScreen = () => {
   const missingFields = getMissingFields();
 
   return (
-    <Screen style={styles.screen} footerInset={TAB_BAR_OVERLAY_HEIGHT / 2}>
+    <Screen style={styles.screen} footerInset={TAB_BAR_OVERLAY_HEIGHT}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Profile Header */}
         <View style={styles.header}>
@@ -141,9 +130,6 @@ const UserProfileScreen = () => {
                     <Ionicons name="person" size={40} color={Theme.colors.white} />
                   )}
                 </View>
-                <TouchableOpacity style={styles.editAvatarButton}>
-                  <Ionicons name="camera" size={16} color={Theme.colors.white} />
-                </TouchableOpacity>
               </View>
               <View style={styles.headerInfo}>
                 <Text style={styles.headerName}>{userProfile.name || 'Set Your Name'}</Text>
@@ -193,7 +179,7 @@ const UserProfileScreen = () => {
             <View style={styles.sectionContent}>
               <View style={styles.mandatoryBadge}>
                 <Ionicons name="alert-circle" size={14} color={Theme.colors.emergency} />
-                <Text style={styles.mandatoryText}>All fields are critical for your safety</Text>
+                <Text style={styles.mandatoryText}>Add only the details you want saved on this device</Text>
               </View>
 
               <View style={styles.fieldsGrid}>
@@ -293,17 +279,7 @@ const UserProfileScreen = () => {
                     {renderTextField('Country', contact.country, (t) => updateFamilyContact(index, { country: t }))}
                   </View>
 
-                  <View style={styles.switchRow}>
-                    <View style={styles.switchLabel}>
-                      <Ionicons name="notifications" size={18} color={Theme.colors.primary} />
-                      <Text style={styles.switchText}>Notify on SOS activation</Text>
-                    </View>
-                    <Switch
-                      value={contact.notifyOnSOS}
-                      onValueChange={(v) => updateFamilyContact(index, { notifyOnSOS: v })}
-                      trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                    />
-                  </View>
+
                 </View>
               ))}
 
@@ -513,56 +489,8 @@ const UserProfileScreen = () => {
             <View style={styles.sectionContent}>
               <View style={styles.settingRow}>
                 <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Shake to trigger SOS</Text>
-                  <Text style={styles.settingDesc}>Shake your phone vigorously to activate SOS</Text>
-                </View>
-                <Switch
-                  value={sosSettings.shakeToSOS}
-                  onValueChange={(v) => updateSOSSettings({ shakeToSOS: v })}
-                  trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                />
-              </View>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Auto location share</Text>
-                  <Text style={styles.settingDesc}>Automatically share location during SOS</Text>
-                </View>
-                <Switch
-                  value={sosSettings.autoLocationShare}
-                  onValueChange={(v) => updateSOSSettings({ autoLocationShare: v })}
-                  trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                />
-              </View>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Play siren on SOS</Text>
-                  <Text style={styles.settingDesc}>Loud alarm when SOS is activated</Text>
-                </View>
-                <Switch
-                  value={sosSettings.sirenOnSOS}
-                  onValueChange={(v) => updateSOSSettings({ sirenOnSOS: v })}
-                  trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                />
-              </View>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Record on SOS</Text>
-                  <Text style={styles.settingDesc}>Start audio recording when SOS triggers</Text>
-                </View>
-                <Switch
-                  value={sosSettings.audioRecordOnSOS}
-                  onValueChange={(v) => updateSOSSettings({ audioRecordOnSOS: v })}
-                  trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                />
-              </View>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Auto call emergency</Text>
-                  <Text style={styles.settingDesc}>Automatically dial 112 on SOS</Text>
+                  <Text style={styles.settingTitle}>Open dialer on SOS</Text>
+                  <Text style={styles.settingDesc}>Open the dialer when you activate SOS</Text>
                 </View>
                 <Switch
                   value={sosSettings.autoCallEmergency}

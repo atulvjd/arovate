@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, Alert, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, FlatList, Alert, TouchableOpacity } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -45,17 +45,17 @@ export default function ManageContactsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <View style={styles.contactRow}>
-            <Ionicons name="person-circle" size={40} color={Colors.light.text} style={styles.avatar} />
+            <Ionicons name="person-circle" size={40} color={Theme.colors.text} style={styles.avatar} />
             <View style={styles.contactInfo}>
               <ThemedText style={styles.contactName}>{item.name}</ThemedText>
               <ThemedText style={styles.contactPhone}>{item.phone}</ThemedText>
             </View>
             <View style={styles.actions}>
               <TouchableOpacity onPress={() => handleEdit(item.id)} style={styles.actionButton}>
-                <Ionicons name="pencil" size={24} color={Colors.light.primary} />
+                <Ionicons name="pencil" size={24} color={Theme.colors.primary} />
               </TouchableOpacity>
               <TouchableOpacity onPress={() => handleDelete(item.id)} style={styles.actionButton}>
-                <Ionicons name="trash" size={24} color={Colors.light.emergency} />
+                <Ionicons name="trash" size={24} color={Theme.colors.emergency} />
               </TouchableOpacity>
             </View>
           </View>
@@ -65,12 +65,12 @@ export default function ManageContactsScreen() {
             title="Add New Contact"
             onPress={() => router.push('/screens/EditContact')}
             style={styles.addButton}
-            icon="add"
+            icon={<Ionicons name="add" size={20} color={Theme.colors.white} />}
           />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <ThemedText style={styles.emptyText}>You haven't added any trusted contacts yet.</ThemedText>
+            <ThemedText style={styles.emptyText}>You haven&apos;t added any trusted contacts yet.</ThemedText>
           </View>
         }
         contentContainerStyle={styles.listContent}
