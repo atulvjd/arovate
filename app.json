@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Tourist Safety",
+    "name": "AroVate",
     "slug": "tourist-safety-app",
     "scheme": "touristsafety",
     "orientation": "portrait",
@@ -22,6 +22,38 @@
         "googleMaps": {
           "apiKey": "YOUR_ANDROID_GOOGLE_MAPS_API_KEY"
         }
+      }
+    },
+    "plugins": [
+      "expo-font",
+      "expo-image",
+      "expo-router",
+      "expo-splash-screen",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Include your current location in messages and directions you choose to open."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record audio evidence when you start a recording.",
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-sharing"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.arovate.safety",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Include your current location in messages and directions you choose to open.",
+        "NSMicrophoneUsageDescription": "Record audio evidence when you start an audio recording."
       }
     }
   }
