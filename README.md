@@ -1,56 +1,58 @@
-# Tourist Safety Companion
+# AroVate for iPhone
 
-An Expo / React Native experience that helps travellers stay situationally aware with quick emergency actions, live incident overlays, trusted contacts, and offline-ready checklists. Everything is built with Expo Router so navigation remains simple.
+A tourist safety companion built with Expo and React Native. The mobile app works locally without service accounts. The separate `frontend/` directory is an older web prototype and is not the primary app.
 
-## Features
+## Implemented
 
-- **Permission gate** that ensures location + notification access before entering the dashboard.
-- **Live safety dashboard** with map overlays for nearby alerts, safe zones (embassy, hospital, police), and user position.
-- **Quick emergency actions** to dial 112, broadcast the current map link, or navigate to the nearest safe spot.
-- **Data-driven cards** showing risk metrics, prep checklists, trusted contacts, and verified local hotlines backed by `src/lib/safety-data.ts`.
-- **Reusable UI helpers** (cards, sections, chips) that keep the design cohesive and easy to extend.
+- Optional location and notification onboarding, remembered across restarts.
+- Profiles and trusted contacts saved on the device.
+- Trip date validation, preparation checklists, and trip deletion.
+- GPS snapshots in messages you choose to send; calling and Apple Maps directions.
+- Check-in deadlines saved across navigation with local notification reminders.
+- Audible alarm, in-app pretend calls, and audio recording, sharing, and deletion.
+- Incident reports saved offline, with authenticated submission and retry.
+- Optional accounts, manual cloud backup/restore, account deletion, and device-data deletion.
+- FastAPI backend with SQLite persistence, password hashing, expiring bearer sessions, ownership checks, and backup revision conflicts.
 
-## Project structure
+SOS records do not dispatch responders or send automatic messages. Check-in reminders notify the device owner. Map pins show the user's own GPS-tagged reports, without independent verification. Audio files are excluded from cloud backups. Local profile storage and the server database are not application-encrypted; native session tokens use Keychain.
 
-- `app/` – Expo Router screens (`index.tsx` permission gate, `home.tsx` dashboard).
-- `components/` – Shared UI (pressable tabs, themed wrappers) you can extend.
-- `src/lib/safety-data.ts` – Mock data powering alerts, safe spots, metrics, checklists, and resources. Replace these with a backend/API when ready.
-- `hooks/` & `constants/` – Theme helpers from the Expo starter template.
+## Run on iPhone
 
-## Development
+1. Install dependencies with `npm install`.
+2. Start Expo with `npx expo start --lan`.
+3. Connect your iPhone and computer to the same Wi-Fi network. Open the QR code using an Expo Go version compatible with SDK 57. If Expo Go does not support that SDK, use an iOS development build.
+4. Continue through onboarding. You can decline permissions and enable them later in iPhone Settings.
 
-1. Install dependencies
+The app's offline features require no backend. No Google Maps key is needed on iPhone.
 
-   ```bash
-   npm install
-   ```
+## Optional local backend
 
-2. Run the Expo dev server
+From the project root:
 
-   ```bash
-   npx expo start
-   ```
-
-   > The `npm start` script now probes whether the environment allows opening a local TCP port.
-   > In restricted sandboxes (like this coding environment) the probe will log a warning and exit gracefully;
-   > on a normal workstation it launches `expo start` as usual.
-
-3. Open the project in Expo Go, iOS simulator, Android emulator, or a development build as needed.
-
-### Customising data quickly
-
-All of the dashboard content lives in `src/lib/safety-data.ts`. Update or replace the mock arrays there to:
-
-- Insert live alerts from your backend.
-- Swap emergency phone numbers per market.
-- Seed the preparedness checklist with trip-specific actions.
-
-## Resetting the template
-
-Need the blank Expo starter again? Run:
-
-```bash
-npm run reset-project
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/uvicorn backend.server:app --host 0.0.0.0 --port 8001
 ```
 
-This moves the current code into `app-example` and recreates a clean `app` folder.
+Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to `http://YOUR_COMPUTER_LAN_IP:8001`, then restart Expo. `localhost` on the phone refers to the phone itself. Configure server variables from `backend/.env.example` in the server environment; the server does not automatically load that file. SQLite data defaults to `backend/data/arovate.sqlite3`.
+
+Open Account & backup to register or sign in. Load cloud status before uploading or restoring. Backups upload profile and medical details only after the user confirms. Report submissions remain private and pending; there is no moderation service or public community feed yet.
+
+## Verification
+
+```sh
+npx tsc --noEmit
+npx eslint app src components --max-warnings 0
+pip install -r backend/requirements-dev.txt
+python -m unittest backend.test_server -v
+npx expo export --platform ios
+```
+
+Backend tests cover authentication, revocation, persistence across initialization, account isolation, backup conflicts, idempotent submissions, and account deletion. iOS JavaScript bundling is not a signed native build or a physical-device test.
+
+## Before public release
+
+Physical iPhone testing is still required for permissions, notification delivery and taps, interrupted recording, alarm volume, Messages, calling, and Maps. Do not make real emergency calls during testing. This environment has no iOS simulator, and browser automation could not inspect the preview URL.
+
+Public release also requires hosting with HTTPS, database backups and access controls, email verification/account recovery, published privacy and support information, remaining dependency security updates, and an Apple signing/distribution account. Automated SMS and responder dispatch require actual provider integrations. The legacy web prototype remains separate and incomplete.
