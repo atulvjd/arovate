@@ -41,3 +41,10 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Local data and credentials
+.env
+backend/data/
+.venv/
+__pycache__/
+*.pyc

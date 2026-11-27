@@ -1,192 +1,292 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional
+"""AroVate API. Run with uvicorn backend.server:app --port 8001.
+
+SOS endpoints record events only. They do not contact emergency services.
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal, Optional
+import hashlib
+import hmac
+import json
 import os
-from datetime import datetime
+import secrets
+import sqlite3
+import time
 import uuid
 
-app = FastAPI(title="Tourist Safety API", version="1.0.0")
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, JsonValue, field_validator
 
-# CORS
+DB_PATH = os.environ.get("AROVATE_DB_PATH", str(Path(__file__).with_name("data") / "arovate.sqlite3"))
+SESSION_SECONDS = 60 * 60 * 24 * 7
+
+
+@contextmanager
+def database():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(DB_PATH, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def init_database():
+    with database() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS backups (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS reports (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL,
+          PRIMARY KEY(user_id, id));
+        CREATE TABLE IF NOT EXISTS sos (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          id TEXT NOT NULL, data TEXT NOT NULL, active INTEGER NOT NULL,
+          PRIMARY KEY(user_id, id));
+        CREATE TABLE IF NOT EXISTS auth_attempts (
+          client TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset_at REAL NOT NULL);
+        """)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    init_database()
+    yield
+
+
+app = FastAPI(title="AroVate API", version="2.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[origin.strip() for origin in os.environ.get("AROVATE_CORS_ORIGINS", "http://localhost:8081,http://localhost:3000").split(",") if origin.strip()],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+security = HTTPBearer(auto_error=False)
 
-# In-memory storage (for demo)
-users_db = {}
-sos_alerts_db = []
-risk_zones_db = [
-    {
-        "id": "zone-theft-1",
-        "category": "theft",
-        "label": "Janpath Market",
-        "latitude": 28.6263,
-        "longitude": 77.2177,
-        "intensity": 0.85,
-        "note": "High pickpocket activity during shopping hours.",
-    },
-    {
-        "id": "zone-theft-2",
-        "category": "theft",
-        "label": "Old Delhi Railway Station",
-        "latitude": 28.6432,
-        "longitude": 77.2191,
-        "intensity": 0.9,
-        "note": "Extremely crowded. Watch bags at all times.",
-    },
-    {
-        "id": "zone-harass-1",
-        "category": "harassment",
-        "label": "Paharganj Area",
-        "latitude": 28.6447,
-        "longitude": 77.2124,
-        "intensity": 0.65,
-        "note": "Backpacker area with persistent touts.",
-    },
-    {
-        "id": "zone-danger-1",
-        "category": "danger",
-        "label": "GB Road Area",
-        "latitude": 28.6489,
-        "longitude": 77.2169,
-        "intensity": 0.95,
-        "note": "Red light district. Avoid after dark.",
-    },
-]
 
-emergency_contacts = [
-    {"id": "police", "label": "Police", "number": "100", "icon": "shield"},
-    {"id": "ambulance", "label": "Ambulance", "number": "108", "icon": "medkit"},
-    {"id": "women", "label": "Women Helpline", "number": "1091", "icon": "female"},
-    {"id": "tourist", "label": "Tourist Helpline", "number": "1363", "icon": "airplane"},
-    {"id": "emergency", "label": "Emergency", "number": "112", "icon": "alert"},
-    {"id": "fire", "label": "Fire", "number": "101", "icon": "flame"},
-]
+def now():
+    return datetime.now(timezone.utc).isoformat()
 
-# Models
-class UserProfile(BaseModel):
-    id: Optional[str] = None
-    name: str
-    phone: str
-    email: Optional[str] = None
-    nationality: Optional[str] = None
-    blood_type: Optional[str] = None
-    emergency_contact_name: Optional[str] = None
-    emergency_contact_phone: Optional[str] = None
-    hotel_name: Optional[str] = None
-    hotel_address: Optional[str] = None
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def password_hash(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt), 600_000).hex()
+    return f"{salt}:{digest}"
+
+
+def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    if credentials is None:
+        raise HTTPException(401, "Sign in to use cloud features.")
+    with database() as db:
+        row = db.execute("SELECT user_id FROM sessions WHERE token_hash = ? AND expires > ?", (token_hash(credentials.credentials), time.time())).fetchone()
+    if row is None:
+        raise HTTPException(401, "Session expired. Please sign in again.")
+    return row["user_id"]
+
+
+def auth_limit(request: Request):
+    # Use the direct peer address; do not trust arbitrary forwarded headers.
+    client = request.client.host if request.client else "local"
+    timestamp = time.time()
+    with database() as db:
+        db.execute("DELETE FROM auth_attempts WHERE reset_at < ?", (timestamp,))
+        db.execute("INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(client) DO UPDATE SET attempts = attempts + 1", (client, timestamp + 60))
+        attempts = db.execute("SELECT attempts FROM auth_attempts WHERE client = ?", (client,)).fetchone()[0]
+    if attempts > 20:
+        raise HTTPException(429, "Too many sign-in attempts. Try again in one minute.")
+
+
+class Credentials(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value):
+        value = value.strip().lower()
+        if value.count("@") != 1 or "." not in value.split("@")[-1] or any(c.isspace() for c in value):
+            raise ValueError("Enter a valid email address")
+        return value
+
+
+def create_session(user_id, email):
+    token = secrets.token_urlsafe(32)
+    with database() as db:
+        db.execute("DELETE FROM sessions WHERE expires <= ?", (time.time(),))
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token_hash(token), user_id, time.time() + SESSION_SECONDS))
+    return {"token": token, "user": {"id": user_id, "email": email}, "expires_in": SESSION_SECONDS}
+
+
+@app.post("/api/auth/register", status_code=201, dependencies=[Depends(auth_limit)])
+def register(credentials: Credentials):
+    user_id = str(uuid.uuid4())
+    hashed = password_hash(credentials.password)
+    try:
+        with database() as db:
+            db.execute("INSERT INTO users VALUES (?, ?, ?)", (user_id, credentials.email, hashed))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "An account with this email already exists.")
+    return create_session(user_id, credentials.email)
+
+
+@app.post("/api/auth/login", dependencies=[Depends(auth_limit)])
+def login(credentials: Credentials):
+    with database() as db:
+        row = db.execute("SELECT * FROM users WHERE email = ?", (credentials.email,)).fetchone()
+    # Perform the expensive hash even when the account does not exist.
+    salt = row["password"].split(":")[0] if row else "0" * 32
+    candidate = password_hash(credentials.password, salt)
+    if row is None or not hmac.compare_digest(candidate, row["password"]):
+        raise HTTPException(401, "Email or password is incorrect.")
+    return create_session(row["id"], row["email"])
+
+
+@app.post("/api/auth/logout")
+def logout(user_id=Depends(current_user), credentials: HTTPAuthorizationCredentials = Depends(security)):
+    with database() as db:
+        db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(credentials.credentials),))
+    return {"message": "Signed out"}
+
+
+@app.delete("/api/account")
+def delete_account(user_id=Depends(current_user)):
+    with database() as db:
+        db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return {"message": "Cloud account and associated data deleted"}
+
+
+class Backup(BaseModel):
+    revision: int = Field(ge=0)
+    data: dict[str, JsonValue]
+
+    @field_validator("data")
+    @classmethod
+    def bounded_data(cls, value):
+        if len(json.dumps(value).encode()) > 1_000_000:
+            raise ValueError("Backup exceeds 1 MB")
+        allowed = {"userProfile", "trips", "trustedContacts", "incidentReports", "savedPlaces", "sosSettings", "language", "theme"}
+        if set(value) - allowed:
+            raise ValueError("Unsupported backup fields")
+        return value
+
+
+@app.get("/api/backup")
+def get_backup(user_id=Depends(current_user)):
+    with database() as db:
+        row = db.execute("SELECT * FROM backups WHERE user_id = ?", (user_id,)).fetchone()
+    if not row:
+        return {"revision": 0, "data": None, "updated_at": None}
+    return {"revision": row["revision"], "data": json.loads(row["data"]), "updated_at": row["updated_at"]}
+
+
+@app.put("/api/backup")
+def save_backup(backup: Backup, user_id=Depends(current_user)):
+    updated_at = now()
+    with database() as db:
+        # Compare and write within the same transaction, including first insert.
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT revision FROM backups WHERE user_id = ?", (user_id,)).fetchone()
+        revision = row[0] if row else 0
+        if backup.revision != revision:
+            raise HTTPException(409, "Cloud data changed. Reload cloud status before uploading again.")
+        db.execute("INSERT INTO backups VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision, data=excluded.data, updated_at=excluded.updated_at", (user_id, revision + 1, json.dumps(backup.data), updated_at))
+    return {"revision": revision + 1, "updated_at": updated_at}
+
+
+class IncidentReport(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    category: Literal["theft", "harassment", "danger", "unsafe-feeling", "other"]
+    location: str = Field(min_length=2, max_length=300)
+    description: str = Field(min_length=5, max_length=3000)
+    timestamp: datetime
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+
+    @field_validator("location", "description")
+    @classmethod
+    def not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("Must not be blank")
+        return value.strip()
+
+
+@app.put("/api/reports/{report_id}")
+def submit_report(report_id: str, report: IncidentReport, user_id=Depends(current_user)):
+    if report_id != report.id:
+        raise HTTPException(422, "Report ID does not match")
+    payload = {**report.model_dump(mode="json"), "status": "pending", "received_at": now()}
+    with database() as db:
+        db.execute("INSERT OR IGNORE INTO reports VALUES (?, ?, ?, ?)", (user_id, report_id, json.dumps(payload), now()))
+        row = db.execute("SELECT data FROM reports WHERE user_id = ? AND id = ?", (user_id, report_id)).fetchone()
+    return json.loads(row[0])
+
+
+@app.get("/api/reports")
+def get_reports(user_id=Depends(current_user)):
+    with database() as db:
+        rows = db.execute("SELECT data FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", (user_id,)).fetchall()
+    return {"reports": [json.loads(row[0]) for row in rows]}
+
 
 class SOSAlert(BaseModel):
-    id: Optional[str] = None
-    user_id: str
-    latitude: float
-    longitude: float
-    type: str = "sos"  # sos, silent_sos, fake_call
-    timestamp: Optional[str] = None
-    status: str = "active"
+    id: str = Field(min_length=1, max_length=100)
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    type: Literal["sos", "silent_sos"] = "sos"
 
-class RiskZone(BaseModel):
-    id: str
-    category: str
-    label: str
-    latitude: float
-    longitude: float
-    intensity: float
-    note: str
 
-# Routes
-@app.get("/api/health")
-async def health_check():
-    return {"status": "healthy", "service": "Tourist Safety API"}
+@app.put("/api/sos/{alert_id}")
+def record_sos(alert_id: str, alert: SOSAlert, user_id=Depends(current_user)):
+    if alert_id != alert.id:
+        raise HTTPException(422, "Alert ID does not match")
+    payload = {**alert.model_dump(), "timestamp": now(), "delivery": "recorded_only", "status": "active"}
+    with database() as db:
+        db.execute("INSERT OR IGNORE INTO sos VALUES (?, ?, ?, 1)", (user_id, alert_id, json.dumps(payload)))
+        row = db.execute("SELECT data, active FROM sos WHERE user_id = ? AND id = ?", (user_id, alert_id)).fetchone()
+    return {**json.loads(row[0]), "status": "active" if row[1] else "resolved", "message": "Event saved. No emergency service or contact has been notified."}
 
-@app.get("/api/emergency-contacts")
-async def get_emergency_contacts():
-    return {"contacts": emergency_contacts}
-
-@app.get("/api/risk-zones")
-async def get_risk_zones():
-    return {"zones": risk_zones_db}
-
-@app.post("/api/users")
-async def create_user(user: UserProfile):
-    user_id = str(uuid.uuid4())
-    user.id = user_id
-    users_db[user_id] = user.dict()
-    return {"message": "User created", "user": users_db[user_id]}
-
-@app.get("/api/users/{user_id}")
-async def get_user(user_id: str):
-    if user_id not in users_db:
-        raise HTTPException(status_code=404, detail="User not found")
-    return users_db[user_id]
-
-@app.put("/api/users/{user_id}")
-async def update_user(user_id: str, user: UserProfile):
-    if user_id not in users_db:
-        users_db[user_id] = {}
-    users_db[user_id].update(user.dict(exclude_unset=True))
-    users_db[user_id]["id"] = user_id
-    return {"message": "User updated", "user": users_db[user_id]}
-
-@app.post("/api/sos")
-async def trigger_sos(alert: SOSAlert):
-    alert_id = str(uuid.uuid4())
-    alert.id = alert_id
-    alert.timestamp = datetime.now().isoformat()
-    sos_alerts_db.append(alert.dict())
-    return {
-        "message": "SOS triggered successfully",
-        "alert_id": alert_id,
-        "emergency_contacts": emergency_contacts[:3],
-    }
 
 @app.post("/api/sos/deactivate/{alert_id}")
-async def deactivate_sos(alert_id: str):
-    for alert in sos_alerts_db:
-        if alert["id"] == alert_id:
-            alert["status"] = "resolved"
-            return {"message": "SOS deactivated", "alert_id": alert_id}
-    raise HTTPException(status_code=404, detail="Alert not found")
+def deactivate_sos(alert_id: str, user_id=Depends(current_user)):
+    with database() as db:
+        cursor = db.execute("UPDATE sos SET active = 0 WHERE user_id = ? AND id = ?", (user_id, alert_id))
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Alert not found")
+    return {"id": alert_id, "status": "resolved", "delivery": "recorded_only"}
+
 
 @app.get("/api/sos/active")
-async def get_active_sos():
-    active = [a for a in sos_alerts_db if a["status"] == "active"]
-    return {"active_alerts": active}
+def active_sos(user_id=Depends(current_user)):
+    with database() as db:
+        rows = db.execute("SELECT data FROM sos WHERE user_id = ? AND active = 1", (user_id,)).fetchall()
+    return {"active_alerts": [json.loads(row[0]) for row in rows]}
 
-@app.get("/api/safe-spots")
-async def get_safe_spots():
-    spots = [
-        {
-            "id": "1",
-            "name": "Connaught Place Police Station",
-            "type": "police",
-            "address": "Block A, Connaught Place",
-            "distance_km": 0.5,
-            "notes": "24/7 tourist assistance",
-        },
-        {
-            "id": "2",
-            "name": "RML Hospital",
-            "type": "hospital",
-            "address": "Baba Kharak Singh Marg",
-            "distance_km": 1.2,
-            "notes": "Emergency ward available",
-        },
-        {
-            "id": "3",
-            "name": "Embassy Zone",
-            "type": "embassy",
-            "address": "Chanakyapuri",
-            "distance_km": 4.5,
-            "notes": "Multiple embassies",
-        },
-    ]
-    return {"safe_spots": spots}
+
+@app.get("/api/health")
+def health():
+    with database() as db:
+        db.execute("SELECT 1")
+    return {"status": "healthy", "service": "AroVate API", "emergency_dispatch": False, "automatic_sms": False}
+
 
 if __name__ == "__main__":
     import uvicorn
