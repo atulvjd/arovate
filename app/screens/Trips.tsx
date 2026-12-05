@@ -1,253 +1,149 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
-import Screen from '../../components/ui/Screen';
-import Card from '../../components/ui/Card';
-import SectionHeader from '../../components/ui/SectionHeader';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../../components/ui/AppButton';
+import Card from '../../components/ui/Card';
+import Screen from '../../components/ui/Screen';
 import { Theme } from '../../constants/theme';
-import { useAppStore } from '../../src/store/use-app-store';
+import { useAppStore, type Trip } from '../../src/store/use-app-store';
 
-const TripsScreen = () => {
+function formatDate(value: string) {
+  const date = new Date(`${value}T12:00:00`);
+  if (!Number.isFinite(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function TripCard({ trip, archived, onToggle, onDelete }: {
+  trip: Trip;
+  archived: boolean;
+  onToggle: (taskId: string) => void;
+  onDelete: () => void;
+}) {
+  const total = trip.checklist.length;
+  const completed = trip.checklist.filter(task => task.completed).length;
+  const progressLabel = `${completed} of ${total} tasks complete`;
+  return (
+    <Card style={styles.tripCard}>
+      <View style={styles.tripHeader}>
+        <View style={styles.tripIcon}><Ionicons name="airplane-outline" size={23} color={Theme.colors.primary} /></View>
+        <View style={styles.tripDetails}>
+          <Text accessibilityRole="header" style={styles.city}>{trip.city}</Text>
+          <Text style={styles.copy}>{formatDate(trip.startDate)} – {formatDate(trip.endDate)}</Text>
+        </View>
+      </View>
+      {total > 0 ? (
+        <View style={styles.progress}>
+          <Text style={styles.progressLabel}>{progressLabel}</Text>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Trip preparation"
+            accessibilityValue={{ min: 0, max: total, now: completed }}
+            style={styles.track}
+          >
+            <View style={[styles.fill, { width: `${completed / total * 100}%` }]} />
+          </View>
+        </View>
+      ) : <Text style={styles.copy}>No checklist tasks for this trip.</Text>}
+      {!archived && total > 0 && (
+        <View>
+          {trip.checklist.map(task => (
+            <Pressable
+              key={task.id}
+              accessibilityRole="checkbox"
+              accessibilityLabel={task.task}
+              accessibilityState={{ checked: task.completed }}
+              onPress={() => onToggle(task.id)}
+              style={({ pressed }) => [styles.task, pressed && styles.pressed]}
+            >
+              <Ionicons
+                name={task.completed ? 'checkmark-circle' : 'ellipse-outline'}
+                size={24}
+                color={task.completed ? Theme.colors.primary : Theme.colors.subtleText}
+              />
+              <Text style={[styles.taskText, task.completed && styles.doneText]}>{task.task}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Pressable accessibilityRole="button" accessibilityLabel={`Delete trip to ${trip.city}`} onPress={onDelete} style={styles.delete}>
+        <Ionicons name="trash-outline" size={17} color={Theme.colors.emergencyDark} />
+        <Text style={styles.deleteText}>Delete trip</Text>
+      </Pressable>
+    </Card>
+  );
+}
+
+export default function TripsScreen() {
   const router = useRouter();
   const { trips, toggleTripTask, removeTrip } = useAppStore();
-
   const today = new Date();
   const localDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const activeTrips = trips.filter((trip) => trip.endDate >= localDate);
-  const archivedTrips = trips.filter((trip) => trip.endDate < localDate);
-  const confirmDelete = (id: string) => Alert.alert('Delete trip?', 'This removes the trip and its checklist from this device.', [
-    { text: 'Keep trip', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => removeTrip(id) },
-  ]);
+  const current = trips.filter(trip => trip.endDate >= localDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const past = trips.filter(trip => trip.endDate < localDate).sort((a, b) => b.endDate.localeCompare(a.endDate));
+  const confirmDelete = (trip: Trip) => Alert.alert(
+    `Delete trip to ${trip.city}?`,
+    'This removes the trip and its checklist from this device.',
+    [
+      { text: 'Keep trip', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => removeTrip(trip.id) },
+    ],
+  );
+  const renderTrip = (trip: Trip, archived: boolean) => (
+    <TripCard
+      key={trip.id}
+      trip={trip}
+      archived={archived}
+      onToggle={taskId => toggleTripTask(trip.id, taskId)}
+      onDelete={() => confirmDelete(trip)}
+    />
+  );
 
   return (
-    <Screen style={styles.screen}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={['#175D52', '#103D36']} style={styles.hero}>
-          <View style={styles.heroBrandRow}>
-            <Ionicons name="navigate-circle-outline" size={20} color={Theme.colors.white} />
-            <View>
-              <Text style={styles.heroBrandLabel}>Trips cockpit</Text>
-              <Text style={styles.heroBrandSub}>Plan, monitor, and archive safely</Text>
-            </View>
-          </View>
-          <Text style={styles.heroTitle}>Your journeys</Text>
-          <Text style={styles.heroSubtitle}>Keep routes, checklists, and risk intel organised per city.</Text>
-          <View style={styles.heroMetaRow}>
-            <View>
-              <Text style={styles.heroMetaLabel}>Active</Text>
-              <Text style={styles.heroMetaValue}>{activeTrips.length}</Text>
-            </View>
-            <View>
-              <Text style={styles.heroMetaLabel}>Archived</Text>
-              <Text style={styles.heroMetaValue}>{archivedTrips.length}</Text>
-            </View>
-            <View>
-              <Text style={styles.heroMetaLabel}>Checklist tasks</Text>
-              <Text style={styles.heroMetaValue}>
-                {activeTrips.reduce((acc, trip) => acc + trip.checklist.length, 0)}
-              </Text>
-            </View>
-          </View>
-          <AppButton title="Plan a trip" variant="ghost" onPress={() => router.push('/screens/PlanTrip')} style={styles.heroButton} />
-        </LinearGradient>
-
-        <SectionHeader title="Current plans" subtitle="Plans saved on this device" icon="map-outline" />
-        {activeTrips.length === 0 ? (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No planned trips. Add a city and dates to create your preparation checklist.</Text>
-          </Card>
-        ) : (
-          activeTrips.map((trip) => (
-            <Card key={trip.id} style={styles.tripCard}>
-              <View style={styles.tripHeader}>
-                <View>
-                  <Text style={styles.tripCity}>{trip.city}</Text>
-                  <Text style={styles.tripDates}>
-                    {trip.startDate} → {trip.endDate}
-                  </Text>
-                </View>
-                <View style={[styles.riskBadge, riskVariants[trip.riskLevel]]}>
-                  <Text style={styles.riskLabel}>{trip.riskLevel === 'unknown' ? 'NOT ASSESSED' : trip.riskLevel.toUpperCase()}</Text>
-                </View>
-              </View>
-              {trip.checklist.length > 0 ? (
-                <View style={styles.checklist}>
-                  {trip.checklist.map((item) => (
-                    <TouchableOpacity key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: item.completed }} onPress={() => toggleTripTask(trip.id, item.id)} style={styles.checkItem}>
-                      <Ionicons
-                        name={item.completed ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={18}
-                        color={item.completed ? Theme.colors.success : Theme.colors.subtleText}
-                      />
-                      <Text style={styles.checkLabel}>{item.task}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              ) : (
-                <Text style={styles.checkEmpty}>Add pre-departure tasks so nothing slips.</Text>
-              )}
-              <AppButton title="Delete trip" variant="ghost" onPress={() => confirmDelete(trip.id)} style={{ marginTop: 16 }} />
-            </Card>
-          ))
-        )}
-
-        <SectionHeader title="Past trips" subtitle="Completed journeys" icon="albums-outline" />
-        {archivedTrips.length === 0 ? (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No archived trips yet.</Text>
-          </Card>
-        ) : (
-          archivedTrips.map((trip) => (
-            <View key={trip.id}>
-              <Card style={styles.tripCard}>
-                <View style={styles.tripHeader}>
-                  <View>
-                    <Text style={styles.tripCity}>{trip.city}</Text>
-                    <Text style={styles.tripDates}>
-                      {trip.startDate} → {trip.endDate}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward-outline" size={20} color={Theme.colors.subtleText} />
-                </View>
-                <Text style={styles.pastSummary}>Checklist completed: {trip.checklist.filter(task => task.completed).length}/{trip.checklist.length}</Text>
-                <AppButton title="Delete trip" variant="ghost" onPress={() => confirmDelete(trip.id)} />
-              </Card>
-            </View>
-          ))
-        )}
-      </ScrollView>
+    <Screen scrollable contentStyle={styles.content}>
+      <AppButton
+        title="Plan a trip"
+        style={styles.planButton}
+        icon={<Ionicons name="add" size={22} color={Theme.colors.white} />}
+        onPress={() => router.push('/screens/PlanTrip')}
+      />
+      <Text accessibilityRole="header" style={styles.heading}>Current and upcoming</Text>
+      {current.length ? current.map(trip => renderTrip(trip, false)) : (
+        <Card style={styles.empty}>
+          <View style={styles.tripIcon}><Ionicons name="calendar-outline" size={23} color={Theme.colors.primary} /></View>
+          <Text style={styles.city}>No upcoming trips</Text>
+          <Text style={styles.copy}>Add a destination and dates to get a preparation checklist.</Text>
+        </Card>
+      )}
+      {past.length > 0 && (
+        <>
+          <Text accessibilityRole="header" style={styles.heading}>Past trips</Text>
+          {past.map(trip => renderTrip(trip, true))}
+        </>
+      )}
     </Screen>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: Theme.colors.background,
-  },
-  hero: {
-    borderRadius: Theme.radius.lg,
-    padding: Theme.spacing.lg,
-    marginBottom: Theme.spacing.lg,
-  },
-  heroBrandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Theme.spacing.sm,
-    marginBottom: Theme.spacing.sm,
-  },
-  heroBrandLabel: {
-    fontFamily: Theme.font.family.sansBold,
-    color: Theme.colors.white,
-    textTransform: 'uppercase',
-    fontSize: Theme.font.size.sm,
-  },
-  heroBrandSub: {
-    fontFamily: Theme.font.family.sans,
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: Theme.font.size.xs,
-  },
-  heroTitle: {
-    fontFamily: Theme.font.family.sansBold,
-    fontSize: Theme.font.size.xl,
-    color: Theme.colors.white,
-  },
-  heroSubtitle: {
-    fontFamily: Theme.font.family.sans,
-    color: 'rgba(255,255,255,0.85)',
-    marginVertical: Theme.spacing.sm,
-  },
-  heroMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: Theme.spacing.md,
-  },
-  heroMetaLabel: {
-    color: 'rgba(255,255,255,0.7)',
-    fontFamily: Theme.font.family.sans,
-  },
-  heroMetaValue: {
-    color: Theme.colors.white,
-    fontFamily: Theme.font.family.sansBold,
-    fontSize: Theme.font.size.lg,
-  },
-  heroButton: {
-    backgroundColor: Theme.colors.white,
-  },
-  emptyCard: {
-    marginBottom: Theme.spacing.lg,
-  },
-  emptyText: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-  },
-  tripCard: {
-    marginBottom: Theme.spacing.lg,
-  },
-  tripHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Theme.spacing.sm,
-  },
-  tripCity: {
-    fontFamily: Theme.font.family.sansBold,
-    fontSize: Theme.font.size.lg,
-    color: Theme.colors.text,
-  },
-  tripDates: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-  },
-  riskBadge: {
-    borderRadius: Theme.radius.full,
-    paddingHorizontal: Theme.spacing.md,
-    paddingVertical: Theme.spacing.xs,
-  },
-  riskLow: {
-    backgroundColor: 'rgba(76,175,80,0.15)',
-  },
-  riskMedium: {
-    backgroundColor: 'rgba(255,193,7,0.2)',
-  },
-  riskHigh: {
-    backgroundColor: 'rgba(244,67,54,0.2)',
-  },
-  riskLabel: {
-    fontFamily: Theme.font.family.sansBold,
-    color: Theme.colors.text,
-  },
-  checklist: {
-    marginTop: Theme.spacing.sm,
-    gap: Theme.spacing.sm,
-  },
-  checkItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Theme.spacing.sm,
-  },
-  checkLabel: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.text,
-  },
-  checkEmpty: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-  },
-  pastSummary: {
-    fontFamily: Theme.font.family.sans,
-    color: Theme.colors.subtleText,
-  },
+  content: { paddingHorizontal: 20, gap: 16 },
+  planButton: { marginTop: 14 },
+  heading: { color: Theme.colors.text, fontSize: 20, fontWeight: '700', marginTop: 7 },
+  tripCard: { gap: 14 },
+  tripHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tripIcon: { width: 46, height: 46, borderRadius: 15, backgroundColor: '#EAF0E5', alignItems: 'center', justifyContent: 'center' },
+  tripDetails: { flex: 1, gap: 3 },
+  city: { color: Theme.colors.text, fontSize: 19, fontWeight: '700' },
+  copy: { color: Theme.colors.subtleText, fontSize: 13, lineHeight: 20 },
+  progress: { padding: 13, borderRadius: 14, backgroundColor: '#EFF2E9', gap: 9 },
+  progressLabel: { color: Theme.colors.primaryDark, fontSize: 13, fontWeight: '600' },
+  track: { height: 6, backgroundColor: Theme.colors.border, borderRadius: 3, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: Theme.colors.primary, borderRadius: 3 },
+  task: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 48, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: Theme.colors.borderLight },
+  taskText: { flex: 1, color: Theme.colors.text, fontSize: 14, lineHeight: 20 },
+  doneText: { color: Theme.colors.subtleText },
+  pressed: { opacity: 0.65 },
+  delete: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  deleteText: { color: Theme.colors.emergencyDark, fontSize: 13, fontWeight: '600' },
+  empty: { gap: 10 },
 });
-
-const riskVariants: Record<'low' | 'medium' | 'high' | 'unknown', StyleProp<ViewStyle>> = {
-  unknown: { backgroundColor: Theme.colors.lightGray },
-  low: styles.riskLow,
-  medium: styles.riskMedium,
-  high: styles.riskHigh,
-};
-
-export default TripsScreen;
