@@ -1,1 +1,1 @@
-export const TAB_BAR_OVERLAY_HEIGHT = 72;
+export const TAB_BAR_OVERLAY_HEIGHT = 86;

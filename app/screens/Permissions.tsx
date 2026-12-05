@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Text, StyleSheet, Platform, Alert } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { Theme } from '../../constants/theme';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
@@ -20,7 +21,7 @@ export default function PermissionsScreen() {
       const location = await Location.requestForegroundPermissionsAsync();
       let notificationsGranted = false;
       if (Platform.OS !== 'web') {
-        if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('check-ins', { name: 'Safety check-ins', importance: Notifications.AndroidImportance.HIGH });
+        if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('check-ins', { name: 'Safety check-ins', importance: AndroidImportance.HIGH });
         notificationsGranted = (await Notifications.requestPermissionsAsync()).granted;
       }
       if (!location.granted || !notificationsGranted) Alert.alert('You can continue', 'Some permissions are off. Maps and check-in reminders may be limited. You can enable permissions later in device settings.');

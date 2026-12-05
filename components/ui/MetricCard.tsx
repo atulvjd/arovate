@@ -39,15 +39,14 @@ const MetricCard: React.FC<Props> = ({ metric }) => {
         </View>
       </View>
       <Text style={styles.detail}>{metric.detail}</Text>
-      <Progress.Bar
+      <View style={styles.progress}><Progress.Bar
         progress={progress}
         color={progressColor}
         unfilledColor="rgba(15,23,42,0.08)"
         borderWidth={0}
         height={8}
         width={null}
-        style={styles.progress}
-      />
+      /></View>
       <Text style={styles.trend}>{metric.trendLabel}</Text>
     </View>
   );

@@ -20,7 +20,7 @@ SOS records do not dispatch responders or send automatic messages. Check-in remi
 
 1. Install dependencies with `npm install`.
 2. Start Expo with `npx expo start --lan`.
-3. Connect your iPhone and computer to the same Wi-Fi network. Open the QR code using an Expo Go version compatible with SDK 57. If Expo Go does not support that SDK, use an iOS development build.
+3. Connect your iPhone and computer to the same Wi-Fi network, or connect the computer to the iPhone's Personal Hotspot. Open the QR code using Expo Go for SDK 58. If Expo Go does not support that SDK, use an iOS development build.
 4. Continue through onboarding. You can decline permissions and enable them later in iPhone Settings.
 
 The app's offline features require no backend. No Google Maps key is needed on iPhone.

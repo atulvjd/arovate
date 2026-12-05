@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Alert, Platform, AppState } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import AppButton from '../../components/ui/AppButton';
 import Card from '../../components/ui/Card';
 import Screen from '../../components/ui/Screen';
@@ -36,7 +37,7 @@ export default function SafetyCheckInScreen() {
     let notificationId: string | null = null;
     try {
       if (Platform.OS !== 'web') {
-        if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('check-ins', { name: 'Safety check-ins', importance: Notifications.AndroidImportance.HIGH });
+        if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('check-ins', { name: 'Safety check-ins', importance: AndroidImportance.HIGH });
         const permission = await Notifications.requestPermissionsAsync();
         if (permission.granted) notificationId = await Notifications.scheduleNotificationAsync({
           content: { title: 'Time to check in', body: `Mark yourself safe or message ${contact.name}. No message is sent automatically.`, data: { route: '/screens/SafetyCheckIn' } },

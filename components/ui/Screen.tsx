@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle, ScrollView, StyleProp } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useHeaderHeight } from 'expo-router/build/react-navigation/elements';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Theme } from '../../constants/theme';
 
 type ScreenProps = {
