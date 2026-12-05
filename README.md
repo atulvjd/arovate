@@ -54,6 +54,25 @@ Backend tests cover authentication, revocation, persistence across initializatio
 
 ## Before public release
 
+### iPhone acceptance checklist
+
+Run `npm start -- --lan` with your computer and iPhone on the same Wi-Fi network. Use test profile details and a contact you control. Test the offline flows before configuring the optional backend. Record the iPhone model, iOS version, app build, and result for each check; these checks have not yet been completed on a physical device.
+
+- [ ] Decline location and notification permissions during onboarding. Confirm the app still opens, shows useful errors for unavailable actions, and remembers onboarding after restarting. Enable permissions in Settings and retry.
+- [ ] Save a profile and trusted contact, restart the app, and verify both persist. Edit and delete the contact.
+- [ ] Create a trip, reject invalid dates, change checklist items, restart, and verify persistence. Delete the test trip.
+- [ ] Capture your position on the map. Share a location message to a test contact and verify its coordinates and timestamp. Cancel a second message and confirm nothing is sent.
+- [ ] Open destination and accommodation directions in Maps. Test the dialer only with a number you control; do not call emergency services for testing.
+- [ ] Turn off automatic emergency calling before testing local SOS. Activate and end SOS. Confirm the screen accurately says that contacts have not been notified.
+- [ ] Start a five-minute check-in, leave the screen, restart the app, and confirm the original deadline remains. Lock the phone, wait for the reminder, and tap it to open the check-in. Repeat and mark safe before the deadline to verify cancellation. Test once with notifications denied.
+- [ ] Play and stop the alarm at a comfortable volume, including silent mode. Confirm it stops when leaving the screen or backgrounding the app.
+- [ ] Record a short audio clip, stop, share it, and verify playback through the receiving app. Repeat while leaving the screen and backgrounding the app; verify the saved file. Deny microphone access and confirm a useful error. Delete the test recordings.
+- [ ] Schedule, answer, and end a pretend call while keeping the screen open.
+- [ ] In airplane mode, save an incident report. Restart and verify it remains. A report with attached GPS coordinates should appear on your safety map.
+- [ ] With the backend configured, register and sign in, submit the saved report, and verify retry after a connection failure. Confirm the report stays private and pending.
+- [ ] Back up test data, change it locally, and restore after reviewing the confirmation. Verify a second account cannot access the first account's backup or reports. Check that recordings are excluded from backups.
+- [ ] Using disposable accounts and data, verify sign-out, account deletion, and device-data deletion. Confirm deletion warnings describe their scope.
+
 Physical iPhone testing is still required for permissions, notification delivery and taps, interrupted recording, alarm volume, Messages, calling, and Maps. Do not make real emergency calls during testing. This environment has no iOS simulator, and browser automation could not inspect the preview URL.
 
 Public release also requires hosting with HTTPS, database backups and access controls, email verification/account recovery, published privacy and support information, remaining dependency security updates, and an Apple signing/distribution account. Automated SMS and responder dispatch require actual provider integrations. The legacy web prototype remains separate and incomplete.
