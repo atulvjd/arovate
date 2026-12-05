@@ -8,6 +8,7 @@ A tourist safety companion built with Expo and React Native. The mobile app work
 - Profiles and trusted contacts saved on the device.
 - Trip date validation, preparation checklists, and trip deletion.
 - GPS snapshots in messages you choose to send; calling and Apple Maps directions.
+- On-demand local weather from Open-Meteo, with temperature, feels-like temperature, wind, condition time, and retry messages. Approximate coordinates are shared only when loading or refreshing weather; official weather alerts are not provided. Review Open-Meteo's commercial-use terms before public release.
 - Check-in deadlines saved across navigation with local notification reminders.
 - Audible alarm, in-app pretend calls, and audio recording, sharing, and deletion.
 - Incident reports saved offline, with authenticated submission and retry.

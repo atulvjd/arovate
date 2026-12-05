@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
+import WeatherCard from '../../components/ui/WeatherCard';
 import AppButton from '../../components/ui/AppButton';
 import { Theme } from '../../constants/theme';
 import { TAB_BAR_OVERLAY_HEIGHT } from '../../constants/layout';
@@ -46,6 +47,7 @@ export default function HomeScreen() {
     </LinearGradient>
     {completion < 100 && <Card style={styles.card}><Text style={styles.subtitle}>Build your safety profile · {completion}%</Text><Text style={styles.description}>Add your name, phone, a trusted contact, and blood type so the information is handy when you need it.</Text><AppButton title="Complete profile" variant="ghost" onPress={() => router.push('/tabs/profile')} /></Card>}
     <View style={styles.grid}>{actions.map(action => <TouchableOpacity key={action.title} style={styles.action} accessibilityRole="button" onPress={() => router.push(action.route)}><Ionicons name={action.icon} size={28} color={Theme.colors.primary} /><Text style={styles.actionTitle}>{action.title}</Text><Text style={styles.description}>{action.detail}</Text></TouchableOpacity>)}</View>
+    <WeatherCard />
     {checkIn && <Card style={styles.card}><Text style={styles.subtitle}>Check-in reminder</Text><Text style={styles.description}>Due {new Date(checkIn.deadline).toLocaleString()} · {checkIn.contact.name}</Text><AppButton title="View countdown" onPress={() => router.push('/screens/SafetyCheckIn')} /></Card>}
     <Card style={styles.card}><Text style={styles.subtitle}>Stay in touch</Text><Text style={styles.description}>{lastCheckIn ? `Last marked safe: ${new Date(lastCheckIn).toLocaleString()}` : 'No completed check-ins yet.'}</Text><AppButton title="Share an “I’m safe” update" onPress={shareSafe} /><Text style={styles.description}>Choose an app and recipient to send your update.</Text></Card>
     <View style={styles.stats}><Card style={styles.stat}><Text style={styles.statValue}>{trustedContacts.length}</Text><Text style={styles.description}>Trusted contacts</Text></Card><Card style={styles.stat}><Text style={styles.statValue}>{trips.length}</Text><Text style={styles.description}>Saved trips</Text></Card><Card style={styles.stat}><Text style={styles.statValue}>{incidentReports.length}</Text><Text style={styles.description}>Your reports</Text></Card></View>
