@@ -26,7 +26,7 @@ const TripsScreen = () => {
   return (
     <Screen style={styles.screen}>
       <ScrollView showsVerticalScrollIndicator={false}>
-        <LinearGradient colors={['#003049', '#1d3557']} style={styles.hero}>
+        <LinearGradient colors={['#175D52', '#103D36']} style={styles.hero}>
           <View style={styles.heroBrandRow}>
             <Ionicons name="navigate-circle-outline" size={20} color={Theme.colors.white} />
             <View>

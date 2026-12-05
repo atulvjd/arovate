@@ -1,4 +1,5 @@
 import { useFonts } from 'expo-font';
+import { StatusBar } from 'expo-status-bar';
 import { Stack } from 'expo-router';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -19,6 +20,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <Stack screenOptions={{ headerStyle: { backgroundColor: Theme.colors.background }, headerTintColor: Theme.colors.text }}>
         <Stack.Screen name="screens/Account" options={{ title: 'Account & backup' }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />

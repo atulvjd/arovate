@@ -32,7 +32,7 @@ const AppButton: React.FC<AppButtonProps> = ({
 }) => {
   const iconElement = icon ? <View style={styles.iconSlot}>{icon}</View> : null;
   return (
-    <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: disabled || loading, busy: loading }} disabled={disabled || loading} style={[styles.button, styles[variant], fullWidth && styles.fullWidth, style, (disabled || loading) && { opacity: 0.5 }]} onPress={onPress}>
+    <TouchableOpacity activeOpacity={0.76} accessibilityRole="button" accessibilityState={{ disabled: disabled || loading, busy: loading }} disabled={disabled || loading} style={[styles.button, styles[variant], fullWidth && styles.fullWidth, style, (disabled || loading) && { opacity: 0.5 }]} onPress={onPress}>
       {loading ? <ActivityIndicator color={variant === 'ghost' ? Theme.colors.primary : Theme.colors.white} /> : null}
       {iconPosition === 'left' ? iconElement : null}
       <Text style={[styles.text, styles[`${variant}Text`], textStyle]}>{title}</Text>
@@ -43,9 +43,10 @@ const AppButton: React.FC<AppButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    paddingVertical: Theme.spacing.sm,
+    minHeight: 50,
+    paddingVertical: 13,
     paddingHorizontal: Theme.spacing.lg,
-    borderRadius: Theme.radius.full,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -57,6 +58,9 @@ const styles = StyleSheet.create({
   text: {
     fontSize: Theme.font.size.md,
     fontFamily: Theme.font.family.sansBold,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
   },
   primary: {
     backgroundColor: Theme.colors.primary,

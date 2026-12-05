@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Modal, ScrollView, StyleSheet, Text, View, Vibration } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -110,10 +111,12 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const endFakeCall = () => { setFakeCallVisible(false); Vibration.cancel(); };
 
   return <Screen footerInset={footerInset}><ScrollView contentContainerStyle={styles.content}>
+    <View style={styles.pageHeading}><Text style={styles.eyebrow}>HERE WHEN YOU NEED IT</Text><Text style={styles.pageTitle}>Help, within reach.</Text></View>
     <Card style={styles.hero}>
+      <View style={styles.emergencyBadge}><Ionicons name="shield-outline" size={20} color={Theme.colors.emergency} /><Text style={styles.badgeText}>EMERGENCY TOOLS</Text></View>
       <Text style={styles.title}>{sosActive ? 'Local SOS is active' : 'Emergency help'}</Text>
       <Text style={styles.description}>Call emergency services directly. AroVate does not dispatch responders or automatically send messages.</Text>
-      <AppButton title={`Call ${sosSettings.emergencyNumber || '112'}`} onPress={() => perform(() => callNumber(sosSettings.emergencyNumber || '112'))} />
+      <AppButton style={{ backgroundColor: Theme.colors.emergency }} title={`Call ${sosSettings.emergencyNumber || '112'}`} onPress={() => perform(() => callNumber(sosSettings.emergencyNumber || '112'))} />
       {sosActive ? <AppButton title="I’m safe — end SOS" variant="ghost" onPress={finishSOS} /> : <PanicSlider label={sosSettings.autoCallEmergency ? 'Hold to start SOS and open dialer' : 'Hold to start local SOS'} onActivate={startSOS} />}
       {!!eventStatus && <Text accessibilityLiveRegion="polite" style={styles.description}>{eventStatus}</Text>}
       <AppButton title="Share an SOS message" variant="ghost" disabled={busy} onPress={() => perform(() => shareSafetyUpdate('EMERGENCY: I need help. Please contact me and call local emergency services if I cannot respond.'))} />
@@ -153,7 +156,7 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   </Screen>;
 }
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 20 }, hero: { gap: 18, borderWidth: 1, borderColor: Theme.colors.emergency }, card: { gap: 14 },
+  content: { padding: 22, gap: 22 }, pageHeading: { gap: 8 }, eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, color: Theme.colors.subtleText }, pageTitle: { fontSize: 33, fontWeight: '700', letterSpacing: -1.2, color: Theme.colors.text }, emergencyBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 }, badgeText: { fontSize: 10, fontWeight: '700', letterSpacing: 1.5, color: Theme.colors.emergency }, hero: { gap: 18, borderWidth: 1, borderColor: '#F0D6CC', backgroundColor: '#FFF9F5' }, card: { gap: 16 },
   title: { fontSize: 28, fontWeight: '700', color: Theme.colors.emergency }, subtitle: { fontSize: 22, fontWeight: '700', color: Theme.colors.text },
   label: { fontSize: 16, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 23 }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   call: { flex: 1, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', gap: 32, padding: 24 }, callName: { color: '#FFF', fontSize: 38 }, callText: { color: '#CBD5E1', fontSize: 20 },

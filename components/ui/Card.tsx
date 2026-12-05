@@ -9,7 +9,7 @@ type CardProps = {
   variant?: 'default' | 'elevated' | 'outlined';
 };
 
-const Card: React.FC<CardProps> = ({ children, style, radius = 'lg', variant = 'default' }) => {
+const Card: React.FC<CardProps> = ({ children, style, radius = 'xl', variant = 'default' }) => {
   const radiusValue = Theme.radius[radius];
 
   return (
@@ -30,7 +30,9 @@ const Card: React.FC<CardProps> = ({ children, style, radius = 'lg', variant = '
 const styles = StyleSheet.create({
   card: {
     backgroundColor: Theme.colors.card,
-    padding: Theme.spacing.md,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Theme.colors.borderLight,
     ...Theme.shadows.sm,
   },
   elevated: {

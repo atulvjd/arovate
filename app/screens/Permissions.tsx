@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Text, StyleSheet, Platform, Alert } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { View, Text, StyleSheet, Platform, Alert } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -30,7 +31,7 @@ export default function PermissionsScreen() {
     finally { setBusy(false); }
   };
   return <Screen style={styles.screen} contentStyle={{ justifyContent: 'center' }}><Card style={styles.card}>
-    <Text style={styles.title}>Travel with AroVate</Text>
+    <View style={styles.emblem}><Ionicons name="compass-outline" size={56} color={Theme.colors.primary} /></View><Text style={styles.eyebrow}>WELCOME TO AROVATE</Text><Text style={styles.title}>{'More wonder.\nLess worry.'}</Text>
     <Text style={styles.description}>Location adds your current position to messages you choose to share. Notifications remind you when a safety check-in is due. Emergency calling and your saved information remain available without these permissions.</Text>
     <AppButton title="Enable location and reminders" loading={busy} onPress={requestPermissions} />
     <AppButton title="Continue for now" variant="ghost" disabled={busy} onPress={continueToApp} />
@@ -38,7 +39,7 @@ export default function PermissionsScreen() {
 }
 const styles = StyleSheet.create({
   screen: { justifyContent: 'center', backgroundColor: Theme.colors.background },
-  card: { gap: 20, margin: 16 },
-  title: { fontSize: 28, color: Theme.colors.text, fontWeight: '700' },
+  card: { gap: 22, margin: 22, padding: 26 }, emblem: { width: 88, height: 88, borderRadius: 30, backgroundColor: '#EAF0DF', alignItems: 'center', justifyContent: 'center', marginBottom: 8 }, eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, color: Theme.colors.subtleText },
+  title: { fontSize: 38, letterSpacing: -1.4, color: Theme.colors.text, fontWeight: '700' },
   description: { fontSize: 16, lineHeight: 25, color: Theme.colors.subtleText },
 });

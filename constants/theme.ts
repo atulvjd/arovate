@@ -3,23 +3,23 @@ import { Platform } from 'react-native';
 
 const COLORS = {
   // Primary - Trust & Safety
-  primary: '#1E40AF', // Deep blue - trust, safety
-  primaryLight: '#3B82F6',
-  primaryDark: '#1E3A8A',
+  primary: '#145A52', // Deep blue - trust, safety
+  primaryLight: '#39877C',
+  primaryDark: '#103F3A',
   
   // Secondary - Calm & Support  
-  secondary: '#0D9488', // Teal - calm, supportive
-  secondaryLight: '#14B8A6',
-  secondaryDark: '#0F766E',
+  secondary: '#27776B', // Teal - calm, supportive
+  secondaryLight: '#51A495',
+  secondaryDark: '#195E54',
   
   // Accent
-  accent: '#6366F1', // Indigo
+  accent: '#C77846', // Indigo
   
   // Emergency Colors
-  emergency: '#DC2626', // Bright red for SOS
-  emergencyLight: '#EF4444',
-  emergencyDark: '#B91C1C',
-  emergencyBg: '#FEE2E2',
+  emergency: '#C64437', // Bright red for SOS
+  emergencyLight: '#DE6657',
+  emergencyDark: '#A63229',
+  emergencyBg: '#FCEDE8',
   
   // Warning
   warning: '#F59E0B',
@@ -34,37 +34,37 @@ const COLORS = {
   successBg: '#D1FAE5',
   
   // Risk Zone Colors
-  riskCritical: '#DC2626',
+  riskCritical: '#C64437',
   riskHigh: '#EA580C',
   riskMedium: '#F59E0B',
   riskLow: '#22C55E',
   
   // Backgrounds
-  background: '#F8FAFC',
-  backgroundSecondary: '#F1F5F9',
+  background: '#F7F6F2',
+  backgroundSecondary: '#EFEFE9',
   card: '#FFFFFF',
   cardElevated: '#FFFFFF',
   
   // Text
-  text: '#0F172A',
-  textSecondary: '#475569',
-  subtleText: '#64748B',
-  mutedText: '#94A3B8',
+  text: '#1C302D',
+  textSecondary: '#52655F',
+  subtleText: '#63756E',
+  mutedText: '#798981',
   
   // Neutrals
   white: '#FFFFFF',
-  black: '#0F172A',
-  lightGray: '#E2E8F0',
-  mediumGray: '#CBD5E1',
-  darkGray: '#334155',
+  black: '#1C302D',
+  lightGray: '#E0E5DD',
+  mediumGray: '#CDD7CE',
+  darkGray: '#3D534A',
   
   // Borders
-  border: '#E2E8F0',
-  borderLight: '#F1F5F9',
-  borderDark: '#CBD5E1',
+  border: '#E0E5DD',
+  borderLight: '#EFEFE9',
+  borderDark: '#CDD7CE',
   
   // Legacy compatibility
-  danger: '#DC2626',
+  danger: '#C64437',
   riskLowLegacy: '#FFD700',
   riskMediumLegacy: '#FFA500',
   riskHighLegacy: '#FF4500',
@@ -127,35 +127,35 @@ const BORDER_RADIUS = {
 
 const SHADOWS = {
   sm: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1C302D',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.025,
     shadowRadius: 2,
     elevation: 1,
   },
   md: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1C302D',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
     elevation: 3,
   },
   lg: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1C302D',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.07,
     shadowRadius: 8,
     elevation: 5,
   },
   xl: {
-    shadowColor: '#0F172A',
+    shadowColor: '#1C302D',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.15,
     shadowRadius: 16,
     elevation: 8,
   },
   emergency: {
-    shadowColor: '#DC2626',
+    shadowColor: '#C64437',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 12,
