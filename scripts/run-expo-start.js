@@ -44,7 +44,7 @@ async function run() {
     console.warn('    The current environment blocked the probe (`npm start` is running in a sandbox).');
     console.warn('    Error:', probe.error?.message || probe.error);
     console.warn('    Please run `npm start` on your local machine where ports can be opened.');
-    process.exit(0);
+    process.exit(1);
   }
 
   const expoBin = path.join(
@@ -55,7 +55,7 @@ async function run() {
     process.platform === 'win32' ? 'expo.cmd' : 'expo'
   );
 
-  const child = spawn(expoBin, ['start'], {
+  const child = spawn(expoBin, ['start', ...process.argv.slice(2)], {
     stdio: 'inherit',
     env: process.env,
   });
