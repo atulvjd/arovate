@@ -107,6 +107,7 @@ export default function TripsScreen() {
         icon={<Ionicons name="add" size={22} color={Theme.colors.white} />}
         onPress={() => router.push('/screens/PlanTrip')}
       />
+      <AppButton title="Itinerary arrival alerts" variant="ghost" onPress={() => router.push('/screens/ItineraryAlerts')} />
       <Text accessibilityRole="header" style={styles.heading}>Current and upcoming</Text>
       {current.length ? current.map(trip => renderTrip(trip, false)) : (
         <Card style={styles.empty}>

@@ -44,6 +44,14 @@ Open Account & backup to register or sign in. Load cloud status before uploading
 
 The signed-in app queues SOS start and end updates on the device and retries while the app is open. Updates sync only to the account that owned the session at activation. The account history shows when SOS started and when the server recorded its resolution. SOS activation does not upload GPS coordinates. Location sharing is initiated separately by the traveler. Calls, messages, and check-in reminders use the phone's existing tools.
 
+### Itinerary arrival alerts
+
+Open **Trips → Itinerary arrival alerts** to schedule a stop for a consenting trusted contact. Enter the expected arrival in the phone’s current time zone. Confirm arrival online or cancel before the alert is claimed. The server attempts a text ten minutes after the deadline when there is no confirmation. The message tells the contact who missed the check-in and where they were expected. This flow does not track background GPS or contact authorities.
+
+Enable pilot SMS by keeping the HTTPS API running and configuring the Twilio sender variables in `backend/.env.example`. Add authorized pairs to `AROVATE_ARRIVAL_RECIPIENTS` in the form `ACCOUNT_UUID:+COUNTRYCODEPHONENUMBER`. The account UUID is returned as `user.id` by registration or login. Only add recipients who have agreed to receive these alerts. The sender must support the destination and your messaging use case.
+
+The app shows whether the provider accepted the SMS request. Acceptance is separate from delivery. Ambiguous transport failures are reported as unconfirmed and are not retried automatically to avoid duplicate alerts. Use a consenting test recipient and verify the real sender in your deployment before relying on alerts.
+
 ### Deploy the backend
 
 Build the image from the repository root. Give the container a persistent volume and put an HTTPS reverse proxy on the same host in front of port 8001.

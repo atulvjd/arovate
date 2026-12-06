@@ -73,6 +73,7 @@ export default function SafetyCheckInScreen() {
   return <Screen><ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.title}>{checkIn ? (timeLeft === 0 ? 'Check-in overdue' : 'Check-in in progress') : 'Set a check-in reminder'}</Text>
     <Text style={styles.description}>This reminder is for you. To notify a contact, open a message and send it yourself.</Text>
+    <AppButton title="Schedule an itinerary arrival alert" variant="ghost" onPress={() => router.push('/screens/ItineraryAlerts')} />
     {checkIn ? <Card style={styles.card}>
       <Text style={styles.timer}>{Math.floor(timeLeft / 60).toString().padStart(2, '0')}:{(timeLeft % 60).toString().padStart(2, '0')}</Text>
       <Text style={styles.description}>Due {new Date(checkIn.deadline).toLocaleString()} · Contact: {checkIn.contact.name}</Text>

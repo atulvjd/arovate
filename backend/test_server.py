@@ -1,10 +1,12 @@
 """Integration tests against a temporary SQLite database, never user data."""
+from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from backend import server
+from backend import arrival_alerts, server
 
 
 class ApiTests(unittest.TestCase):
@@ -26,6 +28,43 @@ class ApiTests(unittest.TestCase):
         response = self.client.post('/api/auth/register', json={'email': email, 'password': 'test-password-123'})
         self.assertEqual(response.status_code, 201, response.text)
         return {'Authorization': 'Bearer ' + response.json()['token']}
+
+    def test_missed_arrival_sends_once_and_completed_stops_do_not_alert(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = ?", ('first@example.com',)).fetchone()[0]
+        phone = '+15551234567'
+        deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+        payload = {
+            'stop': 'Example restaurant', 'traveler': 'Example Traveler',
+            'deadline': deadline.isoformat(), 'phone': phone, 'consent': True,
+        }
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32,
+            'TWILIO_AUTH_TOKEN': 'test-token', 'TWILIO_FROM_NUMBER': '+15551234568',
+            'AROVATE_ARRIVAL_RECIPIENTS': f'{owner}:{phone}',
+        }):
+            for name in ('arrived', 'cancelled', 'missed'):
+                path = f'/api/arrivals/{name}'
+                first = self.client.put(path, headers=self.a, json={**payload, 'id': name})
+                self.assertEqual(first.status_code, 200, first.text)
+                self.assertEqual(first.json()['status'], 'scheduled')
+                self.assertEqual(self.client.put(path, headers=self.a, json={**payload, 'id': name}).json(), first.json())
+            self.assertEqual(self.client.put('/api/arrivals/abuse', headers=self.b, json={**payload, 'id': 'abuse'}).status_code, 403)
+            self.assertEqual(self.client.get('/api/arrivals', headers=self.b).json()['arrivals'], [])
+            self.assertEqual(self.client.post('/api/arrivals/missed/arrive', headers=self.b).status_code, 404)
+            self.assertEqual(self.client.post('/api/arrivals/arrived/arrive', headers=self.a).json()['status'], 'arrived')
+            self.assertEqual(self.client.post('/api/arrivals/cancelled/cancel', headers=self.a).json()['status'], 'cancelled')
+            send = Mock(return_value='submitted')
+            before_grace = deadline.timestamp() + arrival_alerts.GRACE_SECONDS - 1
+            self.assertFalse(arrival_alerts.process_next(server.database, send, before_grace))
+            send.assert_not_called()
+            self.assertTrue(arrival_alerts.process_next(server.database, send, before_grace + 1))
+            self.assertFalse(arrival_alerts.process_next(server.database, send, before_grace + 2))
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0]['id'], 'missed')
+            self.assertEqual(self.client.post('/api/arrivals/missed/arrive', headers=self.a).status_code, 409)
+            statuses = {item['id']: item['status'] for item in self.client.get('/api/arrivals', headers=self.a).json()['arrivals']}
+            self.assertEqual(statuses, {'arrived': 'arrived', 'cancelled': 'cancelled', 'missed': 'submitted'})
 
     def test_authentication_and_revocation(self):
         self.assertEqual(self.client.get('/api/backup').status_code, 401)

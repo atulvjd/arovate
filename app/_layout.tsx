@@ -24,6 +24,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerStyle: { backgroundColor: Theme.colors.background }, headerTintColor: Theme.colors.text }}>
+        <Stack.Screen name="screens/ItineraryAlerts" options={{ title: 'Arrival alerts' }} />
         <Stack.Screen name="screens/Account" options={{ title: 'Account & backup' }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="screens/Permissions" options={{ headerShown: false }} />

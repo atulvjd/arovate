@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
+import asyncio
 import hashlib
 import hmac
 import json
@@ -21,6 +22,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
+
+if __package__:
+    from .arrival_alerts import init_arrivals, router_for, run_arrivals
+else:
+    from arrival_alerts import init_arrivals, router_for, run_arrivals
 
 DB_PATH = os.environ.get("AROVATE_DB_PATH", str(Path(__file__).with_name("data") / "arovate.sqlite3"))
 SESSION_SECONDS = 60 * 60 * 24 * 7
@@ -62,12 +68,19 @@ def init_database():
           client TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS sos_by_owner_and_state ON sos(user_id, active);
         """)
+        init_arrivals(db)
 
 
 @asynccontextmanager
 async def lifespan(app):
     init_database()
-    yield
+    stop = asyncio.Event()
+    worker = asyncio.create_task(run_arrivals(database, stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await worker
 
 
 app = FastAPI(title="AroVate API", version="2.0.0", lifespan=lifespan)
@@ -102,6 +115,9 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(s
     if row is None:
         raise HTTPException(401, "Session expired. Please sign in again.")
     return row["user_id"]
+
+
+app.include_router(router_for(database, current_user))
 
 
 def auth_limit(request: Request):
