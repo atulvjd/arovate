@@ -10,7 +10,7 @@ A tourist safety companion built with Expo and React Native. The mobile app work
 - GPS snapshots in messages you choose to send; calling and Apple Maps directions.
 - On-demand local weather from Open-Meteo, with temperature, feels-like temperature, wind, condition time, and retry messages. Approximate coordinates are shared only when loading or refreshing weather; official weather alerts are not provided. Review Open-Meteo's commercial-use terms before public release.
 - Check-in deadlines saved across navigation with local notification reminders.
-- Audible alarm, in-app pretend calls, and audio recording, sharing, and deletion.
+- Audible alarm and local audio recording, sharing, and deletion.
 - Incident reports saved offline, with authenticated submission and retry.
 - Optional accounts, manual cloud backup/restore, account deletion, and device-data deletion.
 - FastAPI backend with SQLite persistence, password hashing, expiring bearer sessions, ownership checks, and backup revision conflicts.
@@ -103,7 +103,6 @@ Run `npm start -- --lan` with your computer and iPhone on the same Wi-Fi network
 - [ ] Start a five-minute check-in, leave the screen, restart the app, and confirm the original deadline remains. Lock the phone, wait for the reminder, and tap it to open the check-in. Repeat and mark safe before the deadline to verify cancellation. Test once with notifications denied.
 - [ ] Play and stop the alarm at a comfortable volume, including silent mode. Confirm it stops when leaving the screen or backgrounding the app.
 - [ ] Record a short audio clip, stop, share it, and verify playback through the receiving app. Repeat while leaving the screen and backgrounding the app; verify the saved file. Deny microphone access and confirm a useful error. Delete the test recordings.
-- [ ] Schedule, answer, and end a pretend call while keeping the screen open.
 - [ ] In airplane mode, save an incident report. Restart and verify it remains. A report with attached GPS coordinates should appear on your safety map.
 - [ ] With the backend configured, register and sign in, submit the saved report, and verify retry after a connection failure. Confirm the report stays private and pending.
 - [ ] Back up test data, change it locally, and restore after reviewing the confirmation. Verify a second account cannot access the first account's backup or reports. Check that recordings are excluded from backups.

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Modal, ScrollView, StyleSheet, Text, View, Vibration } from 'react-native';
+import { Alert, AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAudioPlayer, useAudioRecorder, useAudioRecorderState, useAudioPlayerStatus, AudioModule, RecordingPresets, setAudioModeAsync } from 'expo-audio';
 import * as Sharing from 'expo-sharing';
@@ -9,6 +9,7 @@ import { File } from 'expo-file-system';
 import AppButton from '../../components/ui/AppButton';
 import EmergencyDialAction from '../../components/ui/EmergencyDialAction';
 import { localEmergencyNumber } from '../../src/lib/emergency-dialing';
+import { Collapsible } from '../../components/ui/collapsible';
 import Card from '../../components/ui/Card';
 import PanicSlider from '../../components/ui/PanicSlider';
 import Screen from '../../components/ui/Screen';
@@ -16,12 +17,12 @@ import { Theme } from '../../constants/theme';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
 import { ApiError, apiRequest, errorMessage } from '../../src/lib/api';
-import { callNumber, composeSMS, safetyMessage, shareSafetyUpdate, openDirections, captureLocationSnapshot, locationMapLink } from '../../src/lib/safety-actions';
+import { callNumber, composeSMS, safetyMessage, shareSafetyUpdate, captureLocationSnapshot, locationMapLink } from '../../src/lib/safety-actions';
 
 type Props = { footerInset?: number };
 export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const router = useRouter();
-  const { sosActive, sosId, sosOwnerId, pendingSOS, sosStartTime, sosSettings, emergencyDestination, openDialerOnSOS, triggerSOS, deactivateSOS, trustedContacts, userProfile, recordings, addRecording, removeRecording } = useAppStore();
+  const { sosActive, sosId, sosOwnerId, pendingSOS, sosStartTime, emergencyDestination, openDialerOnSOS, triggerSOS, deactivateSOS, trustedContacts, userProfile, recordings, addRecording, removeRecording } = useAppStore();
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'document' }, status => {
     if (status.isFinished && status.url && !status.hasError) addRecording(status.url);
   });
@@ -40,10 +41,6 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const emergencyNumber = localEmergencyNumber(emergencyDestination?.number ?? '');
   const opensDialer = Boolean(emergencyNumber && openDialerOnSOS);
   const sosMessage = 'EMERGENCY: I need help. Please contact me and call local emergency services if I cannot respond.';
-  const [fakeCallAt, setFakeCallAt] = useState<number | null>(null);
-  const [fakeCallVisible, setFakeCallVisible] = useState(false);
-  const [answered, setAnswered] = useState(false);
-  const [now, setNow] = useState(Date.now);
   const audioBusy = useRef(false);
   const contacts = [...trustedContacts, ...userProfile.familyContacts.filter(contact => contact.phone.trim()).map((contact, index) => ({ id: `family-${index}`, name: contact.name || 'Family contact', phone: contact.phone }))];
   const uniqueContacts = contacts.filter((contact, index) => contacts.findIndex(other => other.phone.replace(/\D/g, '') === contact.phone.replace(/\D/g, '')) === index);
@@ -63,25 +60,16 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   }, [recorder, addRecording]);
 
   useFocusEffect(useCallback(() => () => {
-    siren.pause(); Vibration.cancel();
+    siren.pause();
     setShowProfile(false);
     void stopRecording().catch(() => {});
   }, [siren, stopRecording]));
   useEffect(() => {
     const listener = AppState.addEventListener('change', state => {
-      if (state !== 'active') { siren.pause(); Vibration.cancel(); setShowProfile(false); void stopRecording().catch(() => {}); }
+      if (state !== 'active') { siren.pause(); setShowProfile(false); void stopRecording().catch(() => {}); }
     });
     return () => listener.remove();
   }, [siren, stopRecording]);
-  useEffect(() => {
-    if (!fakeCallAt) return;
-    const timer = setInterval(() => {
-      const timestamp = Date.now(); setNow(timestamp);
-      if (timestamp >= fakeCallAt) { setFakeCallAt(null); setFakeCallVisible(true); setAnswered(false); Vibration.vibrate([0, 400, 200, 400]); }
-    }, 250);
-    return () => clearInterval(timer);
-  }, [fakeCallAt]);
-
   const perform = async (work: () => Promise<unknown>) => {
     setBusy(true);
     try { await work(); } catch (error) { Alert.alert('Action unavailable', errorMessage(error)); }
@@ -144,7 +132,7 @@ ${locationMapLink(location)}`;
   const finishSOS = () => Alert.alert('End local SOS?', 'This ends the emergency state in the app. To update a contact, send them a message separately.', [
     { text: 'Keep active', style: 'cancel' }, { text: 'I’m safe', onPress: () => {
       const token = useAuthStore.getState().token;
-      deactivateSOS(); siren.pause(); Vibration.cancel();
+      deactivateSOS(); siren.pause();
       if (token && sosId && !sosOwnerId) void apiRequest(`/api/sos/deactivate/${encodeURIComponent(sosId)}`, { method: 'POST', token }).catch(error => {
         // A pending cloud write resolves itself if the local SOS has already ended.
         if (error instanceof ApiError && error.status === 404) return;
@@ -178,7 +166,6 @@ ${locationMapLink(location)}`;
   const deleteRecording = (id: string, uri: string) => Alert.alert('Delete recording?', 'This permanently deletes the audio file from this device.', [
     { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => perform(async () => { const file = new File(uri); if (file.exists) file.delete(); removeRecording(id); }) },
   ]);
-  const endFakeCall = () => { setFakeCallVisible(false); Vibration.cancel(); };
 
   return <Screen footerInset={footerInset}><ScrollView contentContainerStyle={styles.content}>
     <Text accessibilityRole="header" style={styles.pageTitle}>Emergency help</Text>
@@ -229,21 +216,6 @@ ${locationMapLink(location)}`;
     </Card>)}
     <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
     <Card style={styles.card}>
-      <Text accessibilityRole="header" style={styles.subtitle}>Location snapshot</Text>
-      {location && (
-        <>
-          <Text selectable style={styles.label}>{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</Text>
-          <Text style={styles.description}>
-            Captured {new Date(location.timestamp).toLocaleString()}
-            {typeof location.accuracy === 'number' ? ` · GPS accuracy ±${Math.round(location.accuracy)} m` : ''}
-          </Text>
-          <AppButton title="Copy location and map link" variant="ghost" onPress={copyLocation} />
-        </>
-      )}
-      {!!locationStatus && <Text accessibilityLiveRegion="polite" style={styles.description}>{locationStatus}</Text>}
-      <AppButton title={location ? 'Refresh location' : 'Get my location'} variant="ghost" loading={locating} onPress={captureLocation} />
-    </Card>
-    <Card style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Emergency card</Text>
       <Text style={styles.description}>Show selected profile details to someone helping you.</Text>
       {showProfile && (
@@ -260,29 +232,35 @@ ${locationMapLink(location)}`;
       )}
       <AppButton title={showProfile ? 'Hide details' : 'Show details'} variant="ghost" onPress={() => setShowProfile(previous => !previous)} />
     </Card>
-    <Text style={styles.subtitle}>Safety tools</Text>
-    <Card style={styles.card}>
-      <AppButton title={sirenStatus.playing ? 'Stop alarm' : 'Play audible alarm'} disabled={busy} onPress={toggleSiren} />
-      <Text style={styles.description}>Uses your device volume. The alarm stops when you leave this screen or the app goes to the background.</Text>
-      <AppButton title={recorderState.isRecording ? `Stop & save audio · ${Math.floor(recorderState.durationMillis / 1000)}s` : 'Record audio evidence'} disabled={busy} onPress={toggleRecording} />
-      <Text style={styles.description}>Audio stays on this device. Recording stops and saves when you leave this screen or open another app.</Text>
-      <AppButton title={fakeCallAt ? `Cancel fake call · ${Math.max(0, Math.ceil((fakeCallAt - now) / 1000))}s` : `Fake call from ${sosSettings.fakeCallerName || 'Mom'}`} variant="ghost" onPress={() => { setNow(Date.now()); setFakeCallAt(fakeCallAt ? null : Date.now() + Math.max(1, sosSettings.fakeCallDelay) * 1000); }} />
-      <Text style={styles.description}>An in-app pretend call. Keep this screen open until it appears.</Text>
-    </Card>
-    <AppButton title="Find a hospital in Maps" variant="ghost" onPress={() => perform(() => openDirections('hospital'))} />
-    <AppButton title="Find a police station in Maps" variant="ghost" onPress={() => perform(() => openDirections('police station'))} />
-    <Text style={styles.subtitle}>Saved audio</Text>
-    {recordings.length === 0 && <Text style={styles.description}>No recordings yet.</Text>}
-    {recordings.map(recording => <Card key={recording.id} style={styles.card}>
-      <Text style={styles.label}>{new Date(recording.createdAt).toLocaleString()}</Text>
-      <View style={styles.row}><AppButton title="Share audio" disabled={busy} onPress={() => shareRecording(recording.uri)} /><AppButton title="Delete" variant="ghost" disabled={busy} onPress={() => deleteRecording(recording.id, recording.uri)} /></View>
-    </Card>)}
+    <Collapsible title="Location snapshot"><View style={styles.card}>
+      {location && (
+        <>
+          <Text selectable style={styles.label}>{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</Text>
+          <Text style={styles.description}>
+            Captured {new Date(location.timestamp).toLocaleString()}
+            {typeof location.accuracy === 'number' ? ` · GPS accuracy ±${Math.round(location.accuracy)} m` : ''}
+          </Text>
+          <AppButton title="Copy location and map link" variant="ghost" onPress={copyLocation} />
+        </>
+      )}
+      {!!locationStatus && <Text accessibilityLiveRegion="polite" style={styles.description}>{locationStatus}</Text>}
+      <AppButton title={location ? 'Refresh location' : 'Get my location'} variant="ghost" loading={locating} onPress={captureLocation} />
+    </View></Collapsible>
+    <AppButton title={sirenStatus.playing ? 'Stop alarm' : 'Play audible alarm'} variant="ghost" disabled={busy} onPress={toggleSiren} />
+    <Collapsible title={recorderState.isRecording ? 'Recording in progress' : 'Audio recordings'}><View style={styles.card}>
+      <AppButton title={recorderState.isRecording ? `Stop and save recording · ${Math.floor(recorderState.durationMillis / 1000)}s` : 'Record audio'} disabled={busy} onPress={toggleRecording} />
+      <Text style={styles.description}>Recordings save on this device and stop when you leave this screen or switch apps.</Text>
+      {recordings.map(recording => (
+        <View key={recording.id} style={styles.card}>
+          <Text style={styles.label}>{new Date(recording.createdAt).toLocaleString()}</Text>
+          <View style={styles.row}>
+            <AppButton title="Share recording" disabled={busy} onPress={() => shareRecording(recording.uri)} />
+            <AppButton title="Delete recording" variant="ghost" disabled={busy} onPress={() => deleteRecording(recording.id, recording.uri)} />
+          </View>
+        </View>
+      ))}
+    </View></Collapsible>
   </ScrollView>
-    <Modal visible={fakeCallVisible} animationType="slide" onRequestClose={endFakeCall}>
-      <View style={styles.call}><Text style={styles.callName}>{sosSettings.fakeCallerName || 'Mom'}</Text><Text style={styles.callText}>{answered ? 'Pretend call connected' : 'Incoming pretend call…'}</Text>
-        {!answered && <AppButton title="Answer" onPress={() => { setAnswered(true); Vibration.cancel(); }} />}<AppButton title="End call" variant="secondary" onPress={endFakeCall} />
-      </View>
-    </Modal>
   </Screen>;
 }
 const styles = StyleSheet.create({
@@ -292,5 +270,4 @@ const styles = StyleSheet.create({
   card: { gap: 13 },
   subtitle: { fontSize: 20, fontWeight: '700', color: Theme.colors.text, flexShrink: 1 },
   label: { fontSize: 16, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 23 }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  call: { flex: 1, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', gap: 32, padding: 24 }, callName: { color: '#FFF', fontSize: 38 }, callText: { color: '#CBD5E1', fontSize: 20 },
 });
