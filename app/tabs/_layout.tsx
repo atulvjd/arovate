@@ -39,7 +39,7 @@ export default function TabLayout() {
     <Tabs.Screen name="risk" options={{ title: 'Map' }} />
     <Tabs.Screen name="emergency" options={{ title: 'SOS' }} />
     <Tabs.Screen name="help" options={{ title: 'Help' }} />
-    <Tabs.Screen name="profile" options={{ title: 'You' }} />
+    <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
   </Tabs>;
 }
 const styles = StyleSheet.create({

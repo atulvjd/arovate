@@ -23,7 +23,7 @@ export const Collapsible: React.FC<CollapsibleProps> = ({ title, defaultOpen = f
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={styles.header} onPress={toggle} activeOpacity={0.7}>
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: isOpen }} style={styles.header} onPress={toggle} activeOpacity={0.7}>
         <Text style={styles.title}>{title}</Text>
         <View style={[styles.iconContainer, isOpen && styles.iconContainerOpen]}>
           <Ionicons

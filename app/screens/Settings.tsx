@@ -44,7 +44,6 @@ export default function SettingsScreen() {
     } },
   ]);
   return <Screen><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <Text style={styles.title}>Settings</Text>
     <Card style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Emergency destination</Text>
       <Text style={styles.description}>Check your destination’s official emergency number before you travel. You can view the saved number offline on this device.</Text>
@@ -86,7 +85,7 @@ export default function SettingsScreen() {
   </ScrollView></Screen>;
 }
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 20 }, card: { gap: 16 }, title: { fontSize: 28, fontWeight: '700', color: Theme.colors.text },
+  content: { padding: 16, gap: 20 }, card: { gap: 16 },
   subtitle: { fontSize: 20, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 24, flex: 1 },
   fieldLabel: { color: Theme.colors.text, fontWeight: '600' },
   input: { minHeight: 48, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, color: Theme.colors.text, backgroundColor: Theme.colors.background },
