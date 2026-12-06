@@ -1,9 +1,6 @@
 import * as Location from 'expo-location';
 import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
-import { apiRequest } from './api';
-import { useAppStore } from '../store/use-app-store';
-import { useAuthStore } from '../store/use-auth-store';
 
 export async function currentLocation() {
   const permission = await Location.requestForegroundPermissionsAsync();
@@ -17,11 +14,20 @@ export async function currentLocation() {
   } finally { clearTimeout(timeout); }
 }
 
+export async function captureLocationSnapshot() {
+  const location = await currentLocation();
+  const { latitude, longitude, accuracy } = location.coords;
+  return { latitude, longitude, accuracy, timestamp: location.timestamp };
+}
+
+export function locationMapLink({ latitude, longitude }: { latitude: number; longitude: number }) {
+  return `https://maps.google.com/?q=${latitude},${longitude}`;
+}
+
 export async function safetyMessage(prefix: string) {
   try {
-    const location = await currentLocation();
-    const { latitude, longitude } = location.coords;
-    return `${prefix}\nMy location at ${new Date(location.timestamp).toLocaleString()}: https://maps.google.com/?q=${latitude},${longitude}`;
+    const snapshot = await captureLocationSnapshot();
+    return `${prefix}\nMy location at ${new Date(snapshot.timestamp).toLocaleString()}: ${locationMapLink(snapshot)}`;
   } catch {
     return `${prefix}\nGPS location is unavailable. Please ask me for my current address.\n${new Date().toLocaleString()}`;
   }
@@ -49,19 +55,4 @@ export function openDirections(destination: string) {
   return Linking.openURL(Platform.OS === 'ios'
     ? `https://maps.apple.com/?daddr=${encodeURIComponent(destination)}`
     : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`);
-}
-
-export async function recordEmergencyEvent(type: 'sos' | 'silent_sos' = 'sos') {
-  const { sosId } = useAppStore.getState();
-  const { token } = useAuthStore.getState();
-  if (!token || !sosId) return false;
-  let coordinates = {};
-  try { const location = await currentLocation(); coordinates = { latitude: location.coords.latitude, longitude: location.coords.longitude }; }
-  catch { /* An event can be saved without coordinates. */ }
-  await apiRequest(`/api/sos/${encodeURIComponent(sosId)}`, { method: 'PUT', token, body: { id: sosId, type, ...coordinates } });
-  const current = useAppStore.getState();
-  if (!current.sosActive || current.sosId !== sosId) {
-    await apiRequest(`/api/sos/deactivate/${encodeURIComponent(sosId)}`, { method: 'POST', token });
-  }
-  return true;
 }

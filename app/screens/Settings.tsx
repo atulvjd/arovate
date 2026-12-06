@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { File } from 'expo-file-system';
@@ -8,11 +8,25 @@ import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
 import { Theme } from '../../constants/theme';
 import { useAppStore } from '../../src/store/use-app-store';
+import { INDIA_EMERGENCY_NUMBER, INDIA_EMERGENCY_SOURCE, localEmergencyNumber } from '../../src/lib/emergency-dialing';
 import { errorMessage } from '../../src/lib/api';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { sosSettings, updateSOSSettings } = useAppStore();
+  const { emergencyDestination, setEmergencyDestination, openDialerOnSOS, setOpenDialerOnSOS } = useAppStore();
+  const [destination, setDestination] = useState(emergencyDestination?.name ?? '');
+  const [number, setNumber] = useState(emergencyDestination?.number ?? '');
+  const [dialerFeedback, setDialerFeedback] = useState('');
+  const canAutoDial = Boolean(localEmergencyNumber(emergencyDestination?.number ?? ''));
+  const saveDestination = () => {
+    const normalized = localEmergencyNumber(number);
+    if (!destination.trim() || !normalized) {
+      setDialerFeedback('Enter a country or region and a local emergency number with 3–8 digits.');
+      return;
+    }
+    setEmergencyDestination({ name: destination.trim(), number: normalized });
+    setDialerFeedback(`Saved ${normalized} for ${destination.trim()} on this device.`);
+  };
   const [busy, setBusy] = useState(false);
   const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account and backup are kept.', [
     { text: 'Cancel', style: 'cancel' }, { text: 'Delete device data', style: 'destructive', onPress: async () => {
@@ -29,11 +43,36 @@ export default function SettingsScreen() {
       finally { setBusy(false); }
     } },
   ]);
-  return <Screen><ScrollView contentContainerStyle={styles.content}>
+  return <Screen><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.title}>Settings</Text>
-    <Card style={styles.card}><Text style={styles.subtitle}>Emergency dialer</Text>
-      <View style={styles.row}><Text style={styles.description}>Open the dialer when you activate SOS</Text><Switch accessibilityLabel="Open dialer on SOS" value={sosSettings.autoCallEmergency} onValueChange={value => updateSOSSettings({ autoCallEmergency: value })} /></View>
-      <Text style={styles.description}>You confirm the call on your iPhone. No contact messages are sent automatically.</Text>
+    <Card style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Emergency destination</Text>
+      <Text style={styles.description}>Check your destination’s official emergency number before you travel. You can view the saved number offline on this device.</Text>
+      <AppButton title="Use India · 112" variant="ghost" onPress={() => {
+        setDestination('India');
+        setNumber(INDIA_EMERGENCY_NUMBER);
+        setDialerFeedback('India’s number is filled in. Tap Save emergency destination to use it.');
+      }} />
+      <Text accessibilityRole="link" style={styles.link} onPress={() => {
+        void Linking.openURL(INDIA_EMERGENCY_SOURCE).catch(error => Alert.alert('Could not open the source', errorMessage(error)));
+      }}>Official India emergency number</Text>
+      <Text style={styles.fieldLabel}>Country or region</Text>
+      <TextInput accessibilityLabel="Country or region" autoCapitalize="words" maxLength={80} value={destination} onChangeText={setDestination} style={styles.input} />
+      <Text style={styles.fieldLabel}>Local emergency number</Text>
+      <TextInput accessibilityLabel="Local emergency number" keyboardType="number-pad" maxLength={8} value={number} onChangeText={setNumber} style={styles.input} />
+      <AppButton title="Save emergency destination" onPress={saveDestination} />
+      {!!dialerFeedback && <Text accessibilityLiveRegion="polite" style={styles.description}>{dialerFeedback}</Text>}
+      {emergencyDestination && <AppButton title="Clear saved destination" variant="ghost" onPress={() => {
+        setEmergencyDestination(null);
+        setDestination('');
+        setNumber('');
+        setDialerFeedback('Emergency destination cleared.');
+      }} />}
+      <View style={styles.row}>
+        <Text style={styles.description}>Open the dialer when you activate SOS</Text>
+        <Switch accessibilityLabel="Open dialer on SOS" disabled={!canAutoDial} value={canAutoDial && openDialerOnSOS} onValueChange={setOpenDialerOnSOS} />
+      </View>
+      <Text style={styles.description}>You confirm the call on your phone. Changing destination turns this option off until you enable it again.</Text>
       <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
     </Card>
     <Card style={styles.card}><Text style={styles.subtitle}>Permissions</Text><Text style={styles.description}>Enable location for position sharing, microphone access for recording, and notifications for check-in reminders.</Text>
@@ -49,5 +88,8 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 20 }, card: { gap: 16 }, title: { fontSize: 28, fontWeight: '700', color: Theme.colors.text },
   subtitle: { fontSize: 20, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 24, flex: 1 },
+  fieldLabel: { color: Theme.colors.text, fontWeight: '600' },
+  input: { minHeight: 48, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, color: Theme.colors.text, backgroundColor: Theme.colors.background },
+  link: { color: Theme.colors.primary, fontWeight: '600', paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 20 },
 });

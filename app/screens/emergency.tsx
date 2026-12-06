@@ -4,21 +4,24 @@ import { Alert, AppState, Modal, ScrollView, StyleSheet, Text, View, Vibration }
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAudioPlayer, useAudioRecorder, useAudioRecorderState, useAudioPlayerStatus, AudioModule, RecordingPresets, setAudioModeAsync } from 'expo-audio';
 import * as Sharing from 'expo-sharing';
+import * as Clipboard from 'expo-clipboard';
 import { File } from 'expo-file-system';
 import AppButton from '../../components/ui/AppButton';
+import EmergencyDialAction from '../../components/ui/EmergencyDialAction';
+import { localEmergencyNumber } from '../../src/lib/emergency-dialing';
 import Card from '../../components/ui/Card';
 import PanicSlider from '../../components/ui/PanicSlider';
 import Screen from '../../components/ui/Screen';
 import { Theme } from '../../constants/theme';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
-import { apiRequest, errorMessage } from '../../src/lib/api';
-import { callNumber, composeSMS, safetyMessage, shareSafetyUpdate, recordEmergencyEvent, openDirections } from '../../src/lib/safety-actions';
+import { ApiError, apiRequest, errorMessage } from '../../src/lib/api';
+import { callNumber, composeSMS, safetyMessage, shareSafetyUpdate, openDirections, captureLocationSnapshot, locationMapLink } from '../../src/lib/safety-actions';
 
 type Props = { footerInset?: number };
 export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const router = useRouter();
-  const { sosActive, sosId, sosSettings, triggerSOS, deactivateSOS, trustedContacts, userProfile, recordings, addRecording, removeRecording } = useAppStore();
+  const { sosActive, sosId, sosOwnerId, pendingSOS, sosStartTime, sosSettings, emergencyDestination, openDialerOnSOS, triggerSOS, deactivateSOS, trustedContacts, userProfile, recordings, addRecording, removeRecording } = useAppStore();
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'document' }, status => {
     if (status.isFinished && status.url && !status.hasError) addRecording(status.url);
   });
@@ -26,7 +29,17 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const siren = useAudioPlayer(require('../../assets/audio/siren.wav'));
   const sirenStatus = useAudioPlayerStatus(siren);
   const [busy, setBusy] = useState(false);
-  const [eventStatus, setEventStatus] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [location, setLocation] = useState<Awaited<ReturnType<typeof captureLocationSnapshot>> | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationStatus, setLocationStatus] = useState('');
+  const [showProfile, setShowProfile] = useState(false);
+  const shareInProgress = useRef(false);
+  const accountId = useAuthStore(state => state.user?.id);
+  const cloudPending = pendingSOS.some(event => event.id === sosId && event.ownerId === accountId);
+  const emergencyNumber = localEmergencyNumber(emergencyDestination?.number ?? '');
+  const opensDialer = Boolean(emergencyNumber && openDialerOnSOS);
+  const sosMessage = 'EMERGENCY: I need help. Please contact me and call local emergency services if I cannot respond.';
   const [fakeCallAt, setFakeCallAt] = useState<number | null>(null);
   const [fakeCallVisible, setFakeCallVisible] = useState(false);
   const [answered, setAnswered] = useState(false);
@@ -34,6 +47,13 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const audioBusy = useRef(false);
   const contacts = [...trustedContacts, ...userProfile.familyContacts.filter(contact => contact.phone.trim()).map((contact, index) => ({ id: `family-${index}`, name: contact.name || 'Family contact', phone: contact.phone }))];
   const uniqueContacts = contacts.filter((contact, index) => contacts.findIndex(other => other.phone.replace(/\D/g, '') === contact.phone.replace(/\D/g, '')) === index);
+  const emergencyDetails = [
+    ['Name', userProfile.name],
+    ['Blood type', userProfile.medicalInfo.bloodType],
+    ['Allergies', userProfile.medicalInfo.allergies],
+    ['Medical conditions', userProfile.medicalInfo.medicalConditions],
+    ['Medications', userProfile.medicalInfo.medications],
+  ].filter(([, value]) => value?.trim());
 
   const stopRecording = useCallback(async () => {
     if (!recorder.getStatus().isRecording) return;
@@ -44,11 +64,12 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
 
   useFocusEffect(useCallback(() => () => {
     siren.pause(); Vibration.cancel();
+    setShowProfile(false);
     void stopRecording().catch(() => {});
   }, [siren, stopRecording]));
   useEffect(() => {
     const listener = AppState.addEventListener('change', state => {
-      if (state !== 'active') { siren.pause(); Vibration.cancel(); void stopRecording().catch(() => {}); }
+      if (state !== 'active') { siren.pause(); Vibration.cancel(); setShowProfile(false); void stopRecording().catch(() => {}); }
     });
     return () => listener.remove();
   }, [siren, stopRecording]);
@@ -66,20 +87,69 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
     try { await work(); } catch (error) { Alert.alert('Action unavailable', errorMessage(error)); }
     finally { setBusy(false); }
   };
+  const prepareMessage = async (work: () => Promise<unknown>) => {
+    if (shareInProgress.current) return;
+    shareInProgress.current = true;
+    setSharing(true);
+    try { await work(); }
+    catch (error) { Alert.alert('Could not open sharing', errorMessage(error)); }
+    finally {
+      shareInProgress.current = false;
+      setSharing(false);
+    }
+  };
+  const captureLocation = async () => {
+    setLocating(true);
+    setLocationStatus('');
+    try {
+      setLocation(await captureLocationSnapshot());
+    } catch (error) {
+      setLocationStatus(errorMessage(error));
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const copyLocation = async () => {
+    if (!location) return;
+    const coordinates = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
+    const text = `Location captured ${new Date(location.timestamp).toLocaleString()}
+${coordinates}
+${locationMapLink(location)}`;
+    try {
+      const copied = await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
+      if (!copied) throw new Error('Copy is unavailable. Select the coordinates to copy them manually.');
+      setLocationStatus('Location copied. Paste it into a message or another app.');
+    } catch (error) {
+      setLocationStatus(errorMessage(error));
+    }
+  };
+
   const startSOS = () => {
     if (useAppStore.getState().sosActive) return;
-    triggerSOS();
-    setEventStatus('SOS saved on this device. Contacts have not been notified.');
-    void recordEmergencyEvent().then(saved => {
-      if (saved) setEventStatus('SOS recorded in your account. Contacts and emergency services have not been notified.');
-    }).catch(() => setEventStatus('SOS saved locally. Cloud recording failed. Contacts have not been notified.'));
-    if (sosSettings.autoCallEmergency) void callNumber(sosSettings.emergencyNumber).catch(error => Alert.alert('Dialer unavailable', errorMessage(error)));
+    triggerSOS(accountId);
+    if (opensDialer && emergencyNumber) {
+      void callNumber(emergencyNumber).catch(error => Alert.alert('Dialer unavailable', errorMessage(error)));
+    }
+  };
+  const confirmStart = () => {
+    const message = opensDialer
+      ? `This starts local SOS and opens your dialer for ${emergencyNumber}. You choose whether to place the call.`
+      : 'This starts local SOS on this device. Call or share a message to reach someone.';
+    Alert.alert('Start local SOS?', message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Start SOS', onPress: startSOS },
+    ]);
   };
   const finishSOS = () => Alert.alert('End local SOS?', 'This ends the emergency state in the app. To update a contact, send them a message separately.', [
     { text: 'Keep active', style: 'cancel' }, { text: 'I’m safe', onPress: () => {
       const token = useAuthStore.getState().token;
-      deactivateSOS(); setEventStatus(''); siren.pause(); Vibration.cancel();
-      if (token && sosId) void apiRequest(`/api/sos/deactivate/${encodeURIComponent(sosId)}`, { method: 'POST', token }).catch(() => Alert.alert('Cloud update unavailable', 'Local SOS ended. The cloud event could not be marked resolved. Retry from your account when connected.'));
+      deactivateSOS(); siren.pause(); Vibration.cancel();
+      if (token && sosId && !sosOwnerId) void apiRequest(`/api/sos/deactivate/${encodeURIComponent(sosId)}`, { method: 'POST', token }).catch(error => {
+        // A pending cloud write resolves itself if the local SOS has already ended.
+        if (error instanceof ApiError && error.status === 404) return;
+        Alert.alert('Cloud update unavailable', 'Local SOS ended. The account record may still show as active.');
+      });
     } },
   ]);
   const toggleSiren = () => perform(async () => {
@@ -111,15 +181,84 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   const endFakeCall = () => { setFakeCallVisible(false); Vibration.cancel(); };
 
   return <Screen footerInset={footerInset}><ScrollView contentContainerStyle={styles.content}>
-    <View style={styles.pageHeading}><Text style={styles.eyebrow}>HERE WHEN YOU NEED IT</Text><Text style={styles.pageTitle}>Help, within reach.</Text></View>
+    <Text accessibilityRole="header" style={styles.pageTitle}>Emergency help</Text>
     <Card style={styles.hero}>
-      <View style={styles.emergencyBadge}><Ionicons name="shield-outline" size={20} color={Theme.colors.emergency} /><Text style={styles.badgeText}>EMERGENCY TOOLS</Text></View>
-      <Text style={styles.title}>{sosActive ? 'Local SOS is active' : 'Emergency help'}</Text>
-      <Text style={styles.description}>Call emergency services directly. AroVate does not dispatch responders or automatically send messages.</Text>
-      <AppButton style={{ backgroundColor: Theme.colors.emergency }} title={`Call ${sosSettings.emergencyNumber || '112'}`} onPress={() => perform(() => callNumber(sosSettings.emergencyNumber || '112'))} />
-      {sosActive ? <AppButton title="I’m safe — end SOS" variant="ghost" onPress={finishSOS} /> : <PanicSlider label={sosSettings.autoCallEmergency ? 'Hold to start SOS and open dialer' : 'Hold to start local SOS'} onActivate={startSOS} />}
-      {!!eventStatus && <Text accessibilityLiveRegion="polite" style={styles.description}>{eventStatus}</Text>}
-      <AppButton title="Share an SOS message" variant="ghost" disabled={busy} onPress={() => perform(() => shareSafetyUpdate('EMERGENCY: I need help. Please contact me and call local emergency services if I cannot respond.'))} />
+      <EmergencyDialAction />
+      <AppButton
+        title="Share SOS with location"
+        variant="ghost"
+        loading={sharing}
+        onPress={() => prepareMessage(() => shareSafetyUpdate(sosMessage))}
+      />
+      <Text style={styles.description}>Choose a recipient and send the message from your share sheet.</Text>
+    </Card>
+    <Card style={styles.card}>
+      <View style={styles.row}>
+        <Ionicons name={sosActive ? 'alert-circle' : 'shield-outline'} size={24} color={Theme.colors.emergencyDark} />
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.subtitle}>
+          {sosActive ? 'Local SOS is active' : 'Local SOS'}
+        </Text>
+      </View>
+      <Text style={styles.description}>Call or send a message to reach someone. AroVate does not dispatch responders.</Text>
+      {sosActive && sosStartTime && <Text style={styles.description}>Started {new Date(sosStartTime).toLocaleString()}</Text>}
+      {sosActive && sosOwnerId && sosOwnerId === accountId && (
+        <Text accessibilityLiveRegion="polite" style={styles.description}>
+          {cloudPending ? 'Account sync pending. It will retry while the app is open.' : 'Activity saved to your account.'}
+        </Text>
+      )}
+      {sosActive ? (
+        <>
+          <AppButton title="Share an “I’m safe” update" variant="ghost" disabled={sharing} onPress={() => prepareMessage(() => shareSafetyUpdate('I am safe. Here is my current location.'))} />
+          <AppButton title="End local SOS" variant="ghost" onPress={finishSOS} />
+        </>
+      ) : (
+        <PanicSlider
+          label={opensDialer ? 'Start local SOS and open dialer' : 'Start local SOS'}
+          onActivate={startSOS}
+          onRequestConfirmation={confirmStart}
+        />
+      )}
+    </Card>
+    <Text style={styles.subtitle}>Trusted contacts</Text>
+    {uniqueContacts.length === 0 && <Text style={styles.description}>Add a trusted contact to call or prepare a message.</Text>}
+    {uniqueContacts.map(contact => <Card key={contact.id} style={styles.card}>
+      <Text style={styles.label}>{contact.name} · {contact.phone}</Text><View style={styles.row}>
+        <AppButton title={`Call ${contact.name}`} variant="ghost" onPress={() => perform(() => callNumber(contact.phone))} />
+        <AppButton title={`Message ${contact.name}`} variant="ghost" disabled={sharing} onPress={() => prepareMessage(async () => composeSMS(contact.phone, await safetyMessage(sosMessage)))} />
+      </View>
+    </Card>)}
+    <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
+    <Card style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Location snapshot</Text>
+      {location && (
+        <>
+          <Text selectable style={styles.label}>{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</Text>
+          <Text style={styles.description}>
+            Captured {new Date(location.timestamp).toLocaleString()}
+            {typeof location.accuracy === 'number' ? ` · GPS accuracy ±${Math.round(location.accuracy)} m` : ''}
+          </Text>
+          <AppButton title="Copy location and map link" variant="ghost" onPress={copyLocation} />
+        </>
+      )}
+      {!!locationStatus && <Text accessibilityLiveRegion="polite" style={styles.description}>{locationStatus}</Text>}
+      <AppButton title={location ? 'Refresh location' : 'Get my location'} variant="ghost" loading={locating} onPress={captureLocation} />
+    </Card>
+    <Card style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Emergency card</Text>
+      <Text style={styles.description}>Show selected profile details to someone helping you.</Text>
+      {showProfile && (
+        <View style={styles.card}>
+          {emergencyDetails.length === 0 && <Text style={styles.description}>No emergency details are saved yet.</Text>}
+          {emergencyDetails.map(([label, value]) => (
+            <View key={label}>
+              <Text style={styles.label}>{label}</Text>
+              <Text style={styles.description}>{value}</Text>
+            </View>
+          ))}
+          <AppButton title="Edit profile details" variant="ghost" onPress={() => router.push('/screens/UserProfile')} />
+        </View>
+      )}
+      <AppButton title={showProfile ? 'Hide details' : 'Show details'} variant="ghost" onPress={() => setShowProfile(previous => !previous)} />
     </Card>
     <Text style={styles.subtitle}>Safety tools</Text>
     <Card style={styles.card}>
@@ -130,15 +269,6 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
       <AppButton title={fakeCallAt ? `Cancel fake call · ${Math.max(0, Math.ceil((fakeCallAt - now) / 1000))}s` : `Fake call from ${sosSettings.fakeCallerName || 'Mom'}`} variant="ghost" onPress={() => { setNow(Date.now()); setFakeCallAt(fakeCallAt ? null : Date.now() + Math.max(1, sosSettings.fakeCallDelay) * 1000); }} />
       <Text style={styles.description}>An in-app pretend call. Keep this screen open until it appears.</Text>
     </Card>
-    <Text style={styles.subtitle}>Your contacts</Text>
-    {uniqueContacts.length === 0 && <Text style={styles.description}>Add a trusted contact to call or prepare a message.</Text>}
-    {uniqueContacts.map(contact => <Card key={contact.id} style={styles.card}>
-      <Text style={styles.label}>{contact.name} · {contact.phone}</Text><View style={styles.row}>
-        <AppButton title="Call" variant="ghost" onPress={() => perform(() => callNumber(contact.phone))} />
-        <AppButton title="Message location" variant="ghost" disabled={busy} onPress={() => perform(async () => composeSMS(contact.phone, await safetyMessage('Please check in with me. I may need help.')))} />
-      </View>
-    </Card>)}
-    <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
     <AppButton title="Find a hospital in Maps" variant="ghost" onPress={() => perform(() => openDirections('hospital'))} />
     <AppButton title="Find a police station in Maps" variant="ghost" onPress={() => perform(() => openDirections('police station'))} />
     <Text style={styles.subtitle}>Saved audio</Text>
@@ -156,8 +286,11 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
   </Screen>;
 }
 const styles = StyleSheet.create({
-  content: { padding: 22, gap: 22 }, pageHeading: { gap: 8 }, eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, color: Theme.colors.subtleText }, pageTitle: { fontSize: 33, fontWeight: '700', letterSpacing: -1.2, color: Theme.colors.text }, emergencyBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 }, badgeText: { fontSize: 10, fontWeight: '700', letterSpacing: 1.5, color: Theme.colors.emergency }, hero: { gap: 18, borderWidth: 1, borderColor: '#F0D6CC', backgroundColor: '#FFF9F5' }, card: { gap: 16 },
-  title: { fontSize: 28, fontWeight: '700', color: Theme.colors.emergency }, subtitle: { fontSize: 22, fontWeight: '700', color: Theme.colors.text },
+  content: { padding: 20, gap: 16 },
+  pageTitle: { fontSize: 34, fontWeight: '800', letterSpacing: -1.2, color: Theme.colors.text },
+  hero: { gap: 12, borderColor: '#F0D6CC', backgroundColor: '#FFF9F5' },
+  card: { gap: 13 },
+  subtitle: { fontSize: 20, fontWeight: '700', color: Theme.colors.text, flexShrink: 1 },
   label: { fontSize: 16, fontWeight: '600', color: Theme.colors.text }, description: { color: Theme.colors.subtleText, lineHeight: 23 }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   call: { flex: 1, backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center', gap: 32, padding: 24 }, callName: { color: '#FFF', fontSize: 38 }, callText: { color: '#CBD5E1', fontSize: 20 },
 });

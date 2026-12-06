@@ -9,6 +9,9 @@ import { useAppStore } from '../../src/store/use-app-store';
 import { API_URL, ApiError, apiRequest, errorMessage } from '../../src/lib/api';
 import { CloudBackup, parseBackup, snapshot } from '../../src/lib/backup';
 
+type SOSEvent = { id: string; timestamp: string; status: 'active' | 'resolved'; resolved_at?: string | null };
+type SOSHistory = { events: SOSEvent[]; next_offset: number | null };
+
 export default function AccountScreen() {
   const { token, user, authenticate, signOut, clearSession } = useAuthStore();
   const [email, setEmail] = useState('');
@@ -17,27 +20,35 @@ export default function AccountScreen() {
   const [busy, setBusy] = useState(false);
   const [cloud, setCloud] = useState<CloudBackup | null>(null);
   const [message, setMessage] = useState('');
-  const [events, setEvents] = useState<{ id: string; timestamp: string }[]>([]);
+  const [events, setEvents] = useState<SOSEvent[]>([]);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
     try { await work(); }
     catch (error) {
-      if (error instanceof ApiError && error.status === 401 && token) { clearSession(); setCloud(null); setEvents([]); }
+      if (error instanceof ApiError && error.status === 401 && token) { clearSession(); setCloud(null); setEvents([]); setNextOffset(null); }
       Alert.alert('Cloud action failed', errorMessage(error));
     } finally { setBusy(false); }
   };
   const login = () => run(async () => {
     await authenticate(email, password, register);
-    setPassword(''); setEvents([]); setCloud(null); setMessage('Signed in. Local data stays on this device until you choose to upload it.');
+    setPassword(''); setEvents([]); setNextOffset(null); setCloud(null); setMessage('Signed in. Local data stays on this device until you choose to upload it.');
   });
   const load = () => run(async () => {
     const [result, history] = await Promise.all([
       apiRequest<CloudBackup>('/api/backup', { token }),
-      apiRequest<{ active_alerts: { id: string; timestamp: string }[] }>('/api/sos/active', { token }),
+      apiRequest<SOSHistory>('/api/sos', { token }),
     ]);
-    setEvents(history.active_alerts);
+    setEvents(history.events);
+    setNextOffset(history.next_offset);
     setCloud(result); setMessage(result.data ? 'Cloud backup is available. Choose upload or restore below.' : 'No cloud backup yet.');
+  });
+  const loadMore = () => run(async () => {
+    if (nextOffset === null) return;
+    const history = await apiRequest<SOSHistory>(`/api/sos?offset=${nextOffset}`, { token });
+    setEvents(current => [...new Map([...current, ...history.events].map(event => [event.id, event])).values()]);
+    setNextOffset(history.next_offset);
   });
   const upload = () => {
     if (!cloud) return;
@@ -59,7 +70,12 @@ export default function AccountScreen() {
   };
   const deleteAccount = () => Alert.alert('Delete cloud account?', 'This permanently deletes your account, cloud backup, reports, and SOS history. Data saved on this device is kept.', [
     { text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: () => run(async () => {
-      await apiRequest('/api/account', { method: 'DELETE', token }); clearSession(); setCloud(null); setEvents([]); setMessage('Cloud account deleted.');
+      await apiRequest('/api/account', { method: 'DELETE', token });
+      useAppStore.setState(state => ({
+        pendingSOS: state.pendingSOS.filter(event => event.ownerId !== user?.id),
+        sosOwnerId: state.sosOwnerId === user?.id ? null : state.sosOwnerId,
+      }));
+      clearSession(); setCloud(null); setEvents([]); setNextOffset(null); setMessage('Cloud account deleted.');
     }) },
   ]);
 
@@ -75,15 +91,20 @@ export default function AccountScreen() {
         <AppButton title="Restore cloud backup" variant="ghost" disabled={busy || !cloud?.data} onPress={restore} />
       </Card>
       {events.map(event => <Card key={event.id} style={styles.card}>
-        <Text style={styles.subtitle}>Unresolved cloud SOS record</Text>
-        <Text style={styles.description}>{new Date(event.timestamp).toLocaleString()}. This is a saved record, without emergency dispatch.</Text>
-        <AppButton title="Mark record resolved" variant="ghost" disabled={busy} onPress={() => run(async () => {
-          await apiRequest(`/api/sos/deactivate/${encodeURIComponent(event.id)}`, { method: 'POST', token });
-          if (useAppStore.getState().sosId === event.id) useAppStore.getState().deactivateSOS();
-          setEvents(current => current.filter(item => item.id !== event.id));
-        })} />
+        <Text style={styles.subtitle}>{event.status === 'active' ? 'Unresolved SOS record' : 'Resolved SOS record'}</Text>
+        <Text style={styles.description}>Started {new Date(event.timestamp).toLocaleString()}</Text>
+        {event.resolved_at && <Text style={styles.description}>Resolution saved {new Date(event.resolved_at).toLocaleString()}</Text>}
+        {event.status === 'active' && <AppButton title="Mark record resolved" variant="ghost" disabled={busy} onPress={() => run(async () => {
+          const resolved = await apiRequest<Pick<SOSEvent, 'status' | 'resolved_at'>>(
+            `/api/sos/deactivate/${encodeURIComponent(event.id)}`, { method: 'POST', token },
+          );
+          const state = useAppStore.getState();
+          if (state.sosId === event.id && (!state.sosOwnerId || state.sosOwnerId === user.id)) state.deactivateSOS();
+          setEvents(current => current.map(item => item.id === event.id ? { ...item, ...resolved } : item));
+        })} />}
       </Card>)}
-      <AppButton title="Sign out" variant="ghost" disabled={busy} onPress={() => run(async () => { await signOut(); setCloud(null); setEvents([]); setMessage('Signed out.'); })} />
+      {nextOffset !== null && <AppButton title="Load older SOS records" variant="ghost" disabled={busy} onPress={loadMore} />}
+      <AppButton title="Sign out" variant="ghost" disabled={busy} onPress={() => run(async () => { await signOut(); setCloud(null); setEvents([]); setNextOffset(null); setMessage('Signed out.'); })} />
       <AppButton title="Delete cloud account" variant="ghost" disabled={busy} onPress={deleteAccount} />
     </> : <Card style={styles.card}>
       <Text style={styles.subtitle}>{register ? 'Create account' : 'Sign in'}</Text>

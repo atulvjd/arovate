@@ -1,124 +1,101 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Theme } from '../../constants/theme';
 
 type Props = {
   label: string;
-  onActivate?: () => void;
-  duration?: number;
+  onActivate: () => void;
+  onRequestConfirmation: () => void;
 };
 
-const PanicSlider: React.FC<Props> = ({ label, onActivate, duration = 2200 }) => {
+const HOLD_MS = 2200;
+
+export default function PanicSlider({ label, onActivate, onRequestConfirmation }: Props) {
   const [progress] = useState(() => new Animated.Value(0));
-  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
-  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [isPressing, setIsPressing] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const held = useRef(false);
 
   useEffect(() => {
-    return () => {
-      animationRef.current?.stop();
-      if (resetTimer.current) clearTimeout(resetTimer.current);
-    };
-  }, []);
-
-  const animateTo = (value: number, animDuration: number) => {
-    animationRef.current?.stop();
-    animationRef.current = Animated.timing(progress, {
-      toValue: value,
-      duration: animDuration,
-      useNativeDriver: false,
-    });
-    animationRef.current.start(({ finished }) => {
-      if (finished && value === 1) {
-        setCompleted(true);
-        setIsPressing(false);
-        onActivate?.();
-        resetTimer.current = setTimeout(() => {
-          Animated.timing(progress, {
-            toValue: 0,
-            duration: 350,
-            useNativeDriver: false,
-          }).start(() => setCompleted(false));
-        }, 600);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        held.current = false;
+        progress.stopAnimation();
+        progress.setValue(0);
+        setHolding(false);
       }
     });
-  };
-
-  const handlePressIn = () => {
-    setIsPressing(true);
-    setCompleted(false);
-    animateTo(1, duration);
-  };
-
-  const handlePressOut = () => {
-    setIsPressing(false);
-    if (!completed) {
-      animateTo(0, 200);
-    }
-  };
-
-  const widthInterpolation = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
-
-  const backgroundColor = progress.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: ['rgba(220, 38, 38, 0.1)', 'rgba(220, 38, 38, 0.5)', Theme.colors.emergency],
-  });
+    return () => {
+      subscription.remove();
+      progress.stopAnimation();
+    };
+  }, [progress]);
 
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Press and hold for two seconds to activate" onPressIn={handlePressIn} onPressOut={handlePressOut} style={styles.pressable}>
-      <View style={styles.track}>
-        <Animated.View style={[styles.fill, { width: widthInterpolation, backgroundColor }]} />
-        <View style={styles.content}>
-          <Ionicons
-            name={completed ? 'checkmark-circle' : isPressing ? 'time' : 'alert-circle'}
-            size={24}
-            color={isPressing || completed ? Theme.colors.white : Theme.colors.emergency}
-          />
-          <Text style={[styles.text, (isPressing || completed) && styles.textActive]}>
-            {completed ? 'SOS started' : isPressing ? 'Keep holding...' : label}
-          </Text>
-        </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Tap to review and confirm, or press and hold to start immediately"
+      delayLongPress={HOLD_MS}
+      onPressIn={() => {
+        held.current = true;
+        setHolding(true);
+        Animated.timing(progress, { toValue: 1, duration: HOLD_MS, useNativeDriver: false }).start();
+      }}
+      onPressOut={() => {
+        setHolding(false);
+        progress.stopAnimation();
+        progress.setValue(0);
+      }}
+      onLongPress={() => {
+        if (held.current) onActivate();
+      }}
+      onPress={() => {
+        if (AppState.currentState === 'active' || AppState.currentState == null) onRequestConfirmation();
+      }}
+      style={styles.track}
+    >
+      <Animated.View pointerEvents="none" style={[styles.fill, {
+        width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+      }]} />
+      <View style={styles.content}>
+        <Ionicons name={holding ? 'time-outline' : 'alert-circle-outline'} size={24} color={Theme.colors.emergencyDark} />
+        <Text style={styles.text}>{holding ? 'Keep holding…' : label}</Text>
       </View>
     </Pressable>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  pressable: {
-    width: '100%',
-  },
   track: {
-    height: 60,
+    minHeight: 60,
     borderRadius: Theme.radius.lg,
     backgroundColor: Theme.colors.emergencyBg,
     overflow: 'hidden',
     justifyContent: 'center',
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: Theme.colors.emergency,
   },
   fill: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#F3C5BA',
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Theme.spacing.sm,
-    zIndex: 1,
+    gap: 9,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
   text: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontWeight: '700',
-    fontSize: Theme.font.size.md,
-    color: Theme.colors.emergency,
-  },
-  textActive: {
-    color: Theme.colors.white,
+    fontSize: 16,
+    color: Theme.colors.emergencyDark,
   },
 });
-
-export default PanicSlider;

@@ -40,6 +40,34 @@ Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to `http://YOUR_COMP
 
 Open Account & backup to register or sign in. Load cloud status before uploading or restoring. Backups upload profile and medical details only after the user confirms. Report submissions remain private and pending; there is no moderation service or public community feed yet.
 
+### Version-one SOS records
+
+The signed-in app queues SOS start and end updates on the device and retries while the app is open. Updates sync only to the account that owned the session at activation. The account history shows when SOS started and when the server recorded its resolution. SOS activation does not upload GPS coordinates. Location sharing is initiated separately by the traveler. Calls, messages, and check-in reminders use the phone's existing tools.
+
+### Deploy the backend
+
+Build the image from the repository root. Give the container a persistent volume and put an HTTPS reverse proxy on the same host in front of port 8001.
+
+```sh
+docker build -t arovate-api:v1 backend
+docker volume create arovate-data
+docker run -d --name arovate-api --restart unless-stopped \
+  --mount source=arovate-data,target=/data \
+  -p 127.0.0.1:8001:8001 arovate-api:v1
+curl --fail http://127.0.0.1:8001/api/health
+```
+
+Set `EXPO_PUBLIC_API_URL` to the deployed HTTPS origin and rebuild the mobile app. If you serve the web build, set `AROVATE_CORS_ORIGINS` to its exact origin. If the reverse proxy forwards client IP addresses, configure Uvicorn to trust only that proxy so authentication rate limits use the intended client addresses.
+
+Create a consistent SQLite snapshot without stopping the service:
+
+```sh
+docker exec arovate-api python backup_db.py /data/arovate.sqlite3 /data/arovate-backup.sqlite3
+docker cp arovate-api:/data/arovate-backup.sqlite3 ./arovate-backup.sqlite3
+```
+
+Use a new filename each time and store snapshots in private, encrypted backup storage. To verify a restore, start a separate instance using a copy of the snapshot as its database and query its health and account endpoints before switching production over.
+
 ## Verification
 
 ```sh

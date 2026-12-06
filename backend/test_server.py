@@ -78,6 +78,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/sos/active', headers=self.a).json()['active_alerts'], [])
         self.assertEqual(self.client.put('/api/sos/alert-1', headers=self.a, json={**payload, 'latitude': 100}).status_code, 422)
 
+    def test_offline_resolved_sos_cannot_reopen_and_is_private(self):
+        payload = {
+            'id': 'offline-1', 'started_at': '2026-12-01T08:00:00+05:30',
+            'status': 'resolved',
+        }
+        path = '/api/sos/offline-1'
+        resolved = self.client.put(path, headers=self.a, json=payload).json()
+        self.assertEqual(resolved['status'], 'resolved')
+        self.assertEqual(resolved['timestamp'], '2026-12-01T02:30:00+00:00')
+        self.assertTrue(resolved['resolved_at'])
+        retry = self.client.put(path, headers=self.a, json={**payload, 'status': 'active'}).json()
+        self.assertEqual(retry['status'], 'resolved')
+        self.assertEqual(retry['resolved_at'], resolved['resolved_at'])
+        self.assertEqual(self.client.get('/api/sos/active', headers=self.a).json()['active_alerts'], [])
+        self.assertEqual(self.client.get('/api/sos', headers=self.b).json()['events'], [])
+
+        self.client.put('/api/sos/current', headers=self.a, json={'id': 'current'})
+        first = self.client.get('/api/sos?limit=1', headers=self.a)
+        self.assertEqual(first.headers['cache-control'], 'no-store')
+        self.assertEqual(first.json()['events'][0]['id'], 'current')
+        self.assertEqual(first.json()['next_offset'], 1)
+        last = self.client.get('/api/sos?limit=1&offset=1', headers=self.a).json()
+        self.assertEqual(last['events'][0]['id'], 'offline-1')
+        self.assertIsNone(last['next_offset'])
+        close_path = '/api/sos/deactivate/current'
+        close = self.client.post(close_path, headers=self.a).json()
+        self.assertTrue(close['resolved_at'])
+        self.assertEqual(self.client.post(close_path, headers=self.a).json(), close)
+
     def test_account_deletion_removes_private_data(self):
         self.client.put('/api/backup', headers=self.a, json={'revision': 0, 'data': {'trips': []}})
         self.assertEqual(self.client.delete('/api/account', headers=self.a).status_code, 200)

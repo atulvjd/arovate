@@ -49,6 +49,7 @@ const PlanTripScreen = () => {
       riskLevel: 'unknown' as const,
       interests: Object.entries(toggles).filter(([, enabled]) => enabled).map(([key]) => key),
       checklist: [
+        'Verify the local emergency number and save it in Settings',
         'Save a trusted contact with their country code',
         'Check your travel documents and insurance',
         'Save accommodation details for offline use',

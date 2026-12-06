@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCheckInNotifications } from '../src/hooks/use-checkin-notifications';
+import { useSOSSync } from '../src/hooks/use-sos-sync';
 import { Theme } from '../constants/theme';
 
 export default function RootLayout() {
@@ -13,6 +14,7 @@ export default function RootLayout() {
   });
 
   useCheckInNotifications(fontsLoaded || !!fontError);
+  useSOSSync();
 
   if (!fontsLoaded && !fontError) {
     return null; // Or a loading screen

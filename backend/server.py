@@ -17,10 +17,10 @@ import sqlite3
 import time
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 DB_PATH = os.environ.get("AROVATE_DB_PATH", str(Path(__file__).with_name("data") / "arovate.sqlite3"))
 SESSION_SECONDS = 60 * 60 * 24 * 7
@@ -60,6 +60,7 @@ def init_database():
           PRIMARY KEY(user_id, id));
         CREATE TABLE IF NOT EXISTS auth_attempts (
           client TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS sos_by_owner_and_state ON sos(user_id, active);
         """)
 
 
@@ -252,26 +253,81 @@ class SOSAlert(BaseModel):
     latitude: Optional[float] = Field(default=None, ge=-90, le=90)
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     type: Literal["sos", "silent_sos"] = "sos"
+    started_at: Optional[AwareDatetime] = None
+    status: Literal["active", "resolved"] = "active"
 
 
 @app.put("/api/sos/{alert_id}")
 def record_sos(alert_id: str, alert: SOSAlert, user_id=Depends(current_user)):
     if alert_id != alert.id:
         raise HTTPException(422, "Alert ID does not match")
-    payload = {**alert.model_dump(), "timestamp": now(), "delivery": "recorded_only", "status": "active"}
+    timestamp = now()
+    active = alert.status == "active"
+    payload = {
+        **alert.model_dump(exclude={"started_at"}),
+        "timestamp": alert.started_at.astimezone(timezone.utc).isoformat() if alert.started_at else timestamp,
+        "delivery": "recorded_only",
+    }
+    if not active:
+        payload["resolved_at"] = timestamp
     with database() as db:
-        db.execute("INSERT OR IGNORE INTO sos VALUES (?, ?, ?, 1)", (user_id, alert_id, json.dumps(payload)))
+        db.execute("INSERT OR IGNORE INTO sos VALUES (?, ?, ?, ?)", (user_id, alert_id, json.dumps(payload), int(active)))
         row = db.execute("SELECT data, active FROM sos WHERE user_id = ? AND id = ?", (user_id, alert_id)).fetchone()
+        if not active and row["active"]:
+            previous = json.loads(row["data"])
+            previous.update(status="resolved", resolved_at=timestamp)
+            db.execute("UPDATE sos SET active = 0, data = ? WHERE user_id = ? AND id = ?", (json.dumps(previous), user_id, alert_id))
+            return {**previous, "message": "Event saved. No emergency service or contact has been notified."}
     return {**json.loads(row[0]), "status": "active" if row[1] else "resolved", "message": "Event saved. No emergency service or contact has been notified."}
 
 
 @app.post("/api/sos/deactivate/{alert_id}")
 def deactivate_sos(alert_id: str, user_id=Depends(current_user)):
     with database() as db:
-        cursor = db.execute("UPDATE sos SET active = 0 WHERE user_id = ? AND id = ?", (user_id, alert_id))
-        if cursor.rowcount == 0:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT data, active FROM sos WHERE user_id = ? AND id = ?",
+            (user_id, alert_id),
+        ).fetchone()
+        if row is None:
             raise HTTPException(404, "Alert not found")
-    return {"id": alert_id, "status": "resolved", "delivery": "recorded_only"}
+        payload = json.loads(row["data"])
+        if row["active"]:
+            payload["resolved_at"] = now()
+            payload["status"] = "resolved"
+            db.execute(
+                "UPDATE sos SET active = 0, data = ? WHERE user_id = ? AND id = ?",
+                (json.dumps(payload), user_id, alert_id),
+            )
+    return {
+        "id": alert_id, "status": "resolved", "delivery": "recorded_only",
+        "resolved_at": payload.get("resolved_at"),
+    }
+
+
+@app.get("/api/sos")
+def sos_history(
+    response: Response,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user_id=Depends(current_user),
+):
+    response.headers["Cache-Control"] = "no-store"
+    with database() as db:
+        rows = db.execute(
+            """SELECT data, active FROM sos WHERE user_id = ?
+               ORDER BY json_extract(data, '$.timestamp') DESC, id DESC
+               LIMIT ? OFFSET ?""",
+            (user_id, limit + 1, offset),
+        ).fetchall()
+    events = [
+        {
+            **json.loads(row["data"]),
+            "status": "active" if row["active"] else "resolved",
+        }
+        for row in rows[:limit]
+    ]
+    return {"events": events, "next_offset": offset + limit if len(rows) > limit else None}
 
 
 @app.get("/api/sos/active")
@@ -284,7 +340,8 @@ def active_sos(user_id=Depends(current_user)):
 @app.get("/api/health")
 def health():
     with database() as db:
-        db.execute("SELECT 1")
+        # Opening a SQLite connection alone can silently create an empty database.
+        db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
     return {"status": "healthy", "service": "AroVate API", "emergency_dispatch": False, "automatic_sms": False}
 
 

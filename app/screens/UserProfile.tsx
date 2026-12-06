@@ -11,12 +11,12 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Switch,
 } from 'react-native';
 import { Theme } from '../../constants/theme';
 import { TAB_BAR_OVERLAY_HEIGHT } from '../../constants/layout';
 import { useAppStore } from '../../src/store/use-app-store';
 import Screen from '../../components/ui/Screen';
+import AppButton from '../../components/ui/AppButton';
 import Card from '../../components/ui/Card';
 import { Collapsible } from '../../components/ui/collapsible';
 
@@ -487,17 +487,7 @@ const UserProfileScreen = () => {
         <Card style={styles.sectionCard}>
           <Collapsible title="SOS Settings">
             <View style={styles.sectionContent}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingTitle}>Open dialer on SOS</Text>
-                  <Text style={styles.settingDesc}>Open the dialer when you activate SOS</Text>
-                </View>
-                <Switch
-                  value={sosSettings.autoCallEmergency}
-                  onValueChange={(v) => updateSOSSettings({ autoCallEmergency: v })}
-                  trackColor={{ false: Theme.colors.lightGray, true: Theme.colors.primaryLight }}
-                />
-              </View>
+              <AppButton title="Emergency destination and dialer" variant="ghost" onPress={() => router.push('/screens/Settings')} />
 
               {renderTextField(
                 'Fake Call Name',
@@ -834,25 +824,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: Theme.font.size.sm,
     flex: 1,
-  },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Theme.spacing.md,
-    backgroundColor: Theme.colors.backgroundSecondary,
-    borderRadius: Theme.radius.lg,
-  },
-  settingInfo: {
-    flex: 1,
-  },
-  settingTitle: {
-    fontWeight: '600',
-    color: Theme.colors.text,
-  },
-  settingDesc: {
-    color: Theme.colors.subtleText,
-    fontSize: Theme.font.size.sm,
   },
   quickLinks: {
     marginHorizontal: Theme.spacing.md,

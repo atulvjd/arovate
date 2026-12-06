@@ -3,6 +3,13 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+type PendingSOS = {
+  id: string;
+  ownerId: string;
+  startedAt: string;
+  status: 'active' | 'resolved';
+};
+
 export type Trip = {
   id: string;
   city: string;
@@ -196,6 +203,10 @@ type AppState = {
   sosId: string | null;
   sosActive: boolean;
   sosStartTime: string | null;
+  sosOwnerId: string | null;
+  emergencyDestination: { name: string; number: string } | null;
+  openDialerOnSOS: boolean;
+  pendingSOS: PendingSOS[];
   locationSharingActive: boolean;
 };
 
@@ -218,7 +229,9 @@ type AppActions = {
   addSavedPlace: (place: SavedPlace) => void;
   updateUserProfile: (updates: DeepPartialUserProfile) => void;
   updateSOSSettings: (updates: Partial<SOSSettings>) => void;
-  triggerSOS: () => void;
+  triggerSOS: (ownerId?: string) => void;
+  setEmergencyDestination: (destination: AppState['emergencyDestination']) => void;
+  setOpenDialerOnSOS: (enabled: boolean) => void;
   deactivateSOS: () => void;
   toggleLocationSharing: () => void;
   addFamilyContact: (contact: FamilyContact) => void;
@@ -250,6 +263,10 @@ export const useAppStore = create<AppState & AppActions>()(
       sosId: null,
       sosActive: false,
       sosStartTime: null,
+      sosOwnerId: null,
+      emergencyDestination: null,
+      openDialerOnSOS: false,
+      pendingSOS: [],
       locationSharingActive: false,
       
       sosSettings: {
@@ -411,21 +428,42 @@ export const useAppStore = create<AppState & AppActions>()(
           sosSettings: { ...state.sosSettings, ...updates },
         })),
         
-      triggerSOS: () =>
-        set({
-          sosId: uniqueId(),
-          sosActive: true,
-          sosStartTime: new Date().toISOString(),
-          locationSharingActive: false,
+      setEmergencyDestination: (emergencyDestination) => set({ emergencyDestination, openDialerOnSOS: false }),
+      setOpenDialerOnSOS: (enabled) => set(state => ({ openDialerOnSOS: enabled && Boolean(state.emergencyDestination) })),
+
+      triggerSOS: (ownerId) =>
+        set(state => {
+          if (state.sosActive) return state;
+          const id = uniqueId();
+          const startedAt = new Date().toISOString();
+          return {
+            sosId: id,
+            sosActive: true,
+            sosStartTime: startedAt,
+            sosOwnerId: ownerId ?? null,
+            pendingSOS: ownerId
+              ? [...state.pendingSOS, { id, ownerId, startedAt, status: 'active' as const }]
+              : state.pendingSOS,
+            locationSharingActive: false,
+          };
         }),
-        
+
       deactivateSOS: () =>
-        set({
-          sosActive: false,
-          sosStartTime: null,
-          locationSharingActive: false,
+        set(state => {
+          const { sosId, sosOwnerId, sosStartTime } = state;
+          const pendingSOS = state.pendingSOS.filter(event => event.id !== sosId);
+          if (state.sosActive && sosId && sosOwnerId && sosStartTime) {
+            pendingSOS.push({ id: sosId, ownerId: sosOwnerId, startedAt: sosStartTime, status: 'resolved' });
+          }
+          return {
+            sosActive: false,
+            sosStartTime: null,
+            sosOwnerId: null,
+            pendingSOS,
+            locationSharingActive: false,
+          };
         }),
-        
+
       toggleLocationSharing: () =>
         set((state) => ({
           locationSharingActive: !state.locationSharingActive,
