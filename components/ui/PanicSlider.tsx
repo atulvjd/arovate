@@ -15,6 +15,7 @@ export default function PanicSlider({ label, onActivate, onRequestConfirmation }
   const [progress] = useState(() => new Animated.Value(0));
   const [holding, setHolding] = useState(false);
   const held = useRef(false);
+  const activated = useRef(false);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -38,20 +39,25 @@ export default function PanicSlider({ label, onActivate, onRequestConfirmation }
       accessibilityHint="Tap to review and confirm, or press and hold to start immediately"
       delayLongPress={HOLD_MS}
       onPressIn={() => {
+        activated.current = false;
         held.current = true;
         setHolding(true);
         Animated.timing(progress, { toValue: 1, duration: HOLD_MS, useNativeDriver: false }).start();
       }}
       onPressOut={() => {
+        held.current = false;
         setHolding(false);
         progress.stopAnimation();
         progress.setValue(0);
       }}
       onLongPress={() => {
-        if (held.current) onActivate();
+        if (held.current && !activated.current) {
+          activated.current = true;
+          onActivate();
+        }
       }}
       onPress={() => {
-        if (AppState.currentState === 'active' || AppState.currentState == null) onRequestConfirmation();
+        if (!activated.current && (AppState.currentState === 'active' || AppState.currentState == null)) onRequestConfirmation();
       }}
       style={styles.track}
     >

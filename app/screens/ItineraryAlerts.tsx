@@ -26,6 +26,11 @@ const statusLabels: Record<Status, string> = {
   expired: 'Alert expired before it could be sent. Contact your trusted person directly.',
 };
 
+// Read the clock when the user schedules or extends an alert.
+function currentTime() {
+  return Date.now();
+}
+
 export default function ItineraryAlerts() {
   const router = useRouter();
   const token = useAuthStore(state => state.token);
@@ -38,33 +43,43 @@ export default function ItineraryAlerts() {
   const [contactId, setContactId] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const requestVersion = useRef(0);
+  const operationInProgress = useRef(false);
   const pending = useRef<{ body: string; id: string } | null>(null);
   const contact = contacts.find(item => item.id === contactId);
   const data = overview?.session === token ? overview : null;
 
-  const refresh = useCallback(async () => {
-    if (!token || !API_URL) return;
+  const refresh = useCallback(async (afterMutation = false) => {
+    if (!token || !API_URL || (operationInProgress.current && !afterMutation)) return;
+    const version = ++requestVersion.current;
     try {
       const result = await apiRequest<Overview>('/api/arrivals', { token });
-      if (useAuthStore.getState().token === token) setOverview({ ...result, session: token });
+      if (version === requestVersion.current && useAuthStore.getState().token === token) setOverview({ ...result, session: token });
     } catch (error) {
-      if (useAuthStore.getState().token === token) setFeedback(errorMessage(error));
+      if (version === requestVersion.current && useAuthStore.getState().token === token) setFeedback(errorMessage(error));
     }
   }, [token]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
-    const interval = setInterval(refresh, 15_000);
+    const interval = setInterval(() => { void refresh(); }, 15_000);
     return () => clearInterval(interval);
   }, [refresh]));
 
   const run = async (work: () => Promise<string>) => {
+    if (operationInProgress.current || useAuthStore.getState().token !== token) return;
+    operationInProgress.current = true;
+    // Invalidate any poll started before this mutation.
+    requestVersion.current++;
     setBusy(true);
     setFeedback('');
-    try { setFeedback(await work()); }
+    try {
+      const result = await work();
+      if (useAuthStore.getState().token === token) setFeedback(result);
+    }
     catch (error) {
-      setFeedback(`${errorMessage(error)} Refresh to check the server status.`);
-    } finally { setBusy(false); }
+      if (useAuthStore.getState().token === token) setFeedback(`${errorMessage(error)} Refresh to check the server status.`);
+    } finally { operationInProgress.current = false; setBusy(false); }
   };
 
   const schedule = () => {
@@ -77,7 +92,7 @@ export default function ItineraryAlerts() {
     const localTime = time.trim();
     const deadline = new Date(`${localDate}T${localTime}:00`);
     if (!isDateOnly(localDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(localTime)
-      || !Number.isFinite(deadline.getTime()) || deadline.getTime() < Date.now() + 60_000
+      || !Number.isFinite(deadline.getTime()) || deadline.getTime() < currentTime() + 60_000
       || deadline.getHours() !== Number(localTime.slice(0, 2)) || deadline.getMinutes() !== Number(localTime.slice(3))) {
       setFeedback('Enter a valid local date and 24-hour time at least one minute from now.');
       return;
@@ -92,10 +107,15 @@ export default function ItineraryAlerts() {
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Contact agreed', onPress: () => run(async () => {
-          await apiRequest<Arrival>(`/api/arrivals/${id}`, { method: 'PUT', token, body: { id, ...body } });
+          const saved = await apiRequest<Arrival>(`/api/arrivals/${id}`, { method: 'PUT', token, body: { id, ...body } });
+          if (useAuthStore.getState().token !== token) return '';
+          requestVersion.current++;
+          setOverview(current => current?.session === token ? {
+            ...current, arrivals: [saved, ...current.arrivals.filter(item => item.id !== saved.id)],
+          } : current);
           pending.current = null;
           setStop('');
-          await refresh();
+          await refresh(true);
           return 'Arrival check scheduled. Confirm your arrival online before the alert time.';
         }) },
       ],
@@ -103,13 +123,17 @@ export default function ItineraryAlerts() {
   };
 
   const update = (id: string, action: 'arrive' | 'cancel') => run(async () => {
-    await apiRequest<Arrival>(`/api/arrivals/${id}/${action}`, { method: 'POST', token });
-    await refresh();
+    const saved = await apiRequest<Arrival>(`/api/arrivals/${id}/${action}`, { method: 'POST', token });
+    requestVersion.current++;
+    setOverview(current => current?.session === token ? {
+      ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
+    } : current);
+    await refresh(true);
     return action === 'arrive' ? 'Arrival confirmed by the server.' : 'The alert was cancelled.';
   });
 
   const extend = (arrival: Arrival) => {
-    const deadline = new Date(Math.max(Date.now(), Date.parse(arrival.deadline)) + 30 * 60_000);
+    const deadline = new Date(Math.max(currentTime(), Date.parse(arrival.deadline)) + 30 * 60_000);
     Alert.alert(
       'Extend arrival time?',
       `New arrival time: ${deadline.toLocaleString()}. The alert time moves when the server confirms.`,
@@ -119,6 +143,7 @@ export default function ItineraryAlerts() {
           const saved = await apiRequest<Arrival>(`/api/arrivals/${arrival.id}/deadline`, {
             method: 'PATCH', token, body: { previous_deadline: arrival.deadline, deadline: deadline.toISOString() },
           });
+          requestVersion.current++;
           setOverview(current => current?.session === token ? {
             ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
           } : current);
@@ -139,7 +164,7 @@ export default function ItineraryAlerts() {
             const permission = await Notifications.requestPermissionsAsync();
             return permission.granted ? 'Reminders enabled. Upcoming stops will sync within one minute.' : 'Reminders are off. Enable them in device settings.';
           })} />}
-          <AppButton title="Refresh alert status" variant="ghost" disabled={busy} onPress={refresh} />
+          <AppButton title="Refresh alert status" variant="ghost" disabled={busy} onPress={() => refresh()} />
           {data && !data.sms_configured && <Text style={styles.copy}>Automatic SMS is unavailable on this server.</Text>}
           {data?.arrivals.map(arrival => (
             <Card key={arrival.id} style={styles.card}>

@@ -15,15 +15,16 @@ export async function apiRequest<T>(path: string, options: { method?: string; bo
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       signal: controller.signal,
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => null);
     if (!response.ok) {
-      const message = typeof data.detail === 'string' ? data.detail : 'Please check your details and try again.';
+      const message = typeof data?.detail === 'string' ? data.detail : 'The server could not complete the request. Please try again.';
       throw new ApiError(message, response.status);
     }
+    if (data === null) throw new Error('Invalid server response');
     return data as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new Error('Unable to reach the server. Check your connection and try again. Your local data is unchanged.');
+    throw new Error('The server response could not be confirmed. Check your connection and refresh the status before retrying.');
   } finally { clearTimeout(timeout); }
 }
 

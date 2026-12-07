@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
@@ -21,18 +21,21 @@ export default function AccountScreen() {
   const [password, setPassword] = useState('');
   const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
+  const actionInProgress = useRef(false);
   const [cloud, setCloud] = useState<CloudBackup | null>(null);
   const [message, setMessage] = useState('');
   const [events, setEvents] = useState<SOSEvent[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const run = async (work: () => Promise<void>) => {
-    if (busy) return;
+    if (actionInProgress.current) return;
+    if (token && useAuthStore.getState().token !== token) return;
+    actionInProgress.current = true;
     setBusy(true);
     try { await work(); }
     catch (error) {
-      if (error instanceof ApiError && error.status === 401 && token) { clearSession(); setCloud(null); setEvents([]); setNextOffset(null); }
+      if (error instanceof ApiError && error.status === 401 && token && useAuthStore.getState().token === token) { clearSession(); setCloud(null); setEvents([]); setNextOffset(null); }
       Alert.alert('Cloud action failed', errorMessage(error));
-    } finally { setBusy(false); }
+    } finally { actionInProgress.current = false; setBusy(false); }
   };
   const login = () => run(async () => {
     await authenticate(email, password, register);
@@ -43,6 +46,7 @@ export default function AccountScreen() {
       apiRequest<CloudBackup>('/api/backup', { token }),
       apiRequest<SOSHistory>('/api/sos', { token }),
     ]);
+    if (useAuthStore.getState().token !== token) return;
     setEvents(history.events);
     setNextOffset(history.next_offset);
     setCloud(result); setMessage(result.data ? 'Cloud backup is available. Choose upload or restore below.' : 'No cloud backup yet.');
@@ -50,6 +54,7 @@ export default function AccountScreen() {
   const loadMore = () => run(async () => {
     if (nextOffset === null) return;
     const history = await apiRequest<SOSHistory>(`/api/sos?offset=${nextOffset}`, { token });
+    if (useAuthStore.getState().token !== token) return;
     setEvents(current => [...new Map([...current, ...history.events].map(event => [event.id, event])).values()]);
     setNextOffset(history.next_offset);
   });
@@ -59,6 +64,7 @@ export default function AccountScreen() {
       { text: 'Cancel', style: 'cancel' }, { text: 'Upload', onPress: () => run(async () => {
         const data = snapshot();
         const result = await apiRequest<{ revision: number; updated_at: string }>('/api/backup', { method: 'PUT', token, body: { revision: cloud.revision, data } });
+        if (useAuthStore.getState().token !== token) return;
         setCloud({ ...result, data }); setMessage('Backup uploaded successfully.');
       }) },
     ]);
@@ -68,7 +74,7 @@ export default function AccountScreen() {
     let data: ReturnType<typeof parseBackup>;
     try { data = parseBackup(cloud.data); } catch (error) { Alert.alert('Cannot restore', errorMessage(error)); return; }
     Alert.alert('Replace local data?', 'This replaces your profile, trips, contacts, reports, and preferences with the cloud backup. Your current check-in and SOS state are kept.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Restore', style: 'destructive', onPress: () => { useAppStore.setState(data); setMessage('Cloud backup restored to this device.'); } },
+      { text: 'Cancel', style: 'cancel' }, { text: 'Restore', style: 'destructive', onPress: () => { if (useAuthStore.getState().token !== token) return; useAppStore.setState(data); setMessage('Cloud backup restored to this device.'); } },
     ]);
   };
   const deleteAccount = () => Alert.alert('Delete cloud account?', 'This permanently deletes your account, cloud backup, reports, and SOS history. Data saved on this device is kept.', [
