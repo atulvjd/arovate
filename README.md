@@ -15,7 +15,7 @@ A tourist safety companion built with Expo and React Native. The mobile app work
 - Optional accounts, manual cloud backup/restore, account deletion, and device-data deletion.
 - FastAPI backend with SQLite persistence, password hashing, expiring bearer sessions, ownership checks, and backup revision conflicts.
 
-SOS records do not dispatch responders or send automatic messages. Check-in reminders notify the device owner. Map pins show the user's own GPS-tagged reports, without independent verification. Audio files are excluded from cloud backups. Local profile storage and the server database are not application-encrypted; native session tokens use Keychain.
+SOS records do not dispatch responders or send automatic messages. Check-in reminders notify the device owner. Map pins show the user's own GPS-tagged reports, without independent verification. Audio files are excluded from cloud backups. Cloud backup and report payloads use authenticated encryption. Other database fields and local profile storage are not application-encrypted; native session tokens use Keychain.
 
 ## Run on iPhone
 
@@ -59,6 +59,16 @@ Account & backup supports email verification and password reset using a single-u
 Arrival alerts retain the SMS provider message ID and poll its authenticated status. The app displays provider-reported delivery or failure. Requests whose acceptance cannot be determined remain unconfirmed. Reminders can be enabled on the arrival screen and sync while the app is open. They fire five minutes before arrival when possible, or at the deadline for stops scheduled closer to arrival, and open the arrival screen when tapped.
 
 Privacy and help is available in Settings. Preview and store build profiles are in `eas.json`. Signed builds require the app owner's Expo and Apple accounts. Support contact details and a public privacy URL still need to be supplied before store submission.
+
+### Sensitive cloud records
+
+Backups and private report payloads are encrypted with Fernet. Existing plaintext payloads migrate at API initialization in a database transaction. The record owner and record ID are authenticated with the payload to prevent swapping records between accounts. Other server fields, including arrival contact details and SOS events, remain readable in the database.
+
+Set `AROVATE_DATA_KEY` to a Fernet key from your secret manager. Without it the API creates a private `DATABASE_PATH.key` file alongside the database. Keep that key separately from database snapshots and preserve it for restores. A missing or incorrect key prevents reading encrypted records. Old snapshots and SQLite file remnants may retain earlier plaintext data, so existing storage also needs a retention and sanitization policy.
+
+Preview cleanup of completed arrival records with `python -m backend.retention DATABASE_PATH --days 90`. After reviewing the count, add `--apply` to delete them. Scheduled, submitting, accepted-but-unconfirmed, and ambiguous alerts are retained. The retention interval is chosen by the operator.
+
+Set `EXPO_PUBLIC_SUPPORT_URL` and `EXPO_PUBLIC_PRIVACY_URL` to your public HTTPS pages to expose them under Privacy and help. These links are optional during local development.
 
 ### Deploy the backend
 
