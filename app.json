@@ -10,7 +10,6 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
         "POST_NOTIFICATIONS"
       ],
       "config": {
@@ -55,7 +54,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Include your current location in messages and directions you choose to open.",
-        "NSMicrophoneUsageDescription": "Record audio evidence when you start an audio recording."
+        "NSMicrophoneUsageDescription": "Record audio evidence when you start an audio recording.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     }
   }
