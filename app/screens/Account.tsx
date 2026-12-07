@@ -15,6 +15,9 @@ type SOSHistory = { events: SOSEvent[]; next_offset: number | null };
 export default function AccountScreen() {
   const { token, user, authenticate, signOut, clearSession } = useAuthStore();
   const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState(false);
+  const [verified, setVerified] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
   const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,7 +36,7 @@ export default function AccountScreen() {
   };
   const login = () => run(async () => {
     await authenticate(email, password, register);
-    setPassword(''); setEvents([]); setNextOffset(null); setCloud(null); setMessage('Signed in. Local data stays on this device until you choose to upload it.');
+    setCode(''); setRecovery(false); setVerified(null); setPassword(''); setEvents([]); setNextOffset(null); setCloud(null); setMessage('Signed in. Local data stays on this device until you choose to upload it.');
   });
   const load = () => run(async () => {
     const [result, history] = await Promise.all([
@@ -84,6 +87,23 @@ export default function AccountScreen() {
     <Text style={styles.description}>The app works without an account. Sign in to submit reports and manually back up your data. Signing into another account does not upload or replace this device’s data.</Text>
     {!API_URL && <Card><Text style={styles.description}>Account services are unavailable in this build. You can keep using the app and saving your information on this device.</Text></Card>}
     {user ? <>
+      <Card style={styles.card}>
+        <Text style={styles.subtitle}>Email verification</Text>
+        <Text style={styles.description}>{verified === null ? 'Check your verification status.' : verified ? 'Your email is verified.' : 'Your email has not been verified.'}</Text>
+        <AppButton title="Check email status" disabled={busy} variant="ghost" onPress={() => run(async () => {
+          const result = await apiRequest<{ verified: boolean }>('/api/auth/email-status', { token });
+          setVerified(result.verified);
+        })} />
+        <AppButton title="Email verification code" disabled={busy} variant="ghost" onPress={() => run(async () => {
+          const result = await apiRequest<{ message: string }>('/api/auth/request-verification', { method: 'POST', token });
+          setMessage(result.message);
+        })} />
+        <TextInput accessibilityLabel="Email verification code" placeholder="Code from your email" style={styles.input} autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
+        <AppButton title="Verify email" disabled={busy || code.trim().length < 32} onPress={() => run(async () => {
+          await apiRequest('/api/auth/verify-email', { method: 'POST', token, body: { code: code.trim() } });
+          setVerified(true); setCode(''); setMessage('Email verified.');
+        })} />
+      </Card>
       <Card style={styles.card}><Text style={styles.subtitle}>{user.email}</Text>
         <AppButton title="Load cloud status" loading={busy} onPress={load} />
         {cloud && <Text style={styles.description}>{cloud.updated_at ? `Last backup: ${new Date(cloud.updated_at).toLocaleString()}` : 'No backup saved.'}</Text>}
@@ -107,11 +127,25 @@ export default function AccountScreen() {
       <AppButton title="Sign out" variant="ghost" disabled={busy} onPress={() => run(async () => { await signOut(); setCloud(null); setEvents([]); setNextOffset(null); setMessage('Signed out.'); })} />
       <AppButton title="Delete cloud account" variant="ghost" disabled={busy} onPress={deleteAccount} />
     </> : <Card style={styles.card}>
-      <Text style={styles.subtitle}>{register ? 'Create account' : 'Sign in'}</Text>
+      <Text style={styles.subtitle}>{recovery ? 'Reset password' : register ? 'Create account' : 'Sign in'}</Text>
       <TextInput style={styles.input} placeholder="Email" placeholderTextColor={Theme.colors.subtleText} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" value={email} onChangeText={setEmail} />
       <TextInput style={styles.input} placeholder="Password (10 or more characters)" placeholderTextColor={Theme.colors.subtleText} secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType={register ? 'newPassword' : 'password'} value={password} onChangeText={setPassword} />
-      <AppButton title={register ? 'Create account' : 'Sign in'} loading={busy} disabled={!API_URL || !email.trim() || password.length < 10} onPress={login} />
-      <AppButton title={register ? 'Already have an account? Sign in' : 'Create an account'} variant="ghost" disabled={busy} onPress={() => { setRegister(!register); setMessage(''); }} />
+      {recovery ? <>
+        <AppButton title="Email reset code" disabled={busy || !API_URL || !email.trim()} variant="ghost" onPress={() => run(async () => {
+          const result = await apiRequest<{ message: string }>('/api/auth/request-reset', { method: 'POST', body: { email: email.trim() } });
+          setMessage(result.message);
+        })} />
+        <TextInput accessibilityLabel="Password reset code" placeholder="Reset code from your email" style={styles.input} autoCapitalize="none" autoCorrect={false} value={code} onChangeText={setCode} />
+        <AppButton title="Save new password" disabled={busy || !API_URL || code.trim().length < 32 || password.length < 10} onPress={() => run(async () => {
+          const result = await apiRequest<{ message: string }>('/api/auth/reset-password', { method: 'POST', body: { code: code.trim(), password } });
+          setRecovery(false); setPassword(''); setCode(''); setMessage(result.message);
+        })} />
+        <AppButton title="Back to sign in" disabled={busy} variant="ghost" onPress={() => { setRecovery(false); setCode(''); setPassword(''); }} />
+      </> : <>
+        <AppButton title={register ? 'Create account' : 'Sign in'} loading={busy} disabled={!API_URL || !email.trim() || password.length < 10} onPress={login} />
+        <AppButton title={register ? 'Already have an account? Sign in' : 'Create an account'} variant="ghost" disabled={busy} onPress={() => { setRegister(!register); setMessage(''); }} />
+        <AppButton title="Forgot password?" variant="ghost" disabled={busy} onPress={() => { setRecovery(true); setCode(''); setPassword(''); setMessage(''); }} />
+      </>}
     </Card>}
     {!!message && <Text accessibilityLiveRegion="polite" style={styles.description}>{message}</Text>}
   </ScrollView></Screen>;

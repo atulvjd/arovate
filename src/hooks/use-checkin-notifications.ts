@@ -18,6 +18,11 @@ export function useCheckInNotifications(ready: boolean) {
   useEffect(() => {
     if (Platform.OS === 'web' || !ready || !hydrated || !navigation?.key) return;
     const openReminder = (response: Notifications.NotificationResponse | null) => {
+      if (response?.notification.request.content.data?.route === '/screens/ItineraryAlerts') {
+        router.push('/screens/ItineraryAlerts');
+        void Notifications.clearLastNotificationResponseAsync();
+        return;
+      }
       const checkIn = useAppStore.getState().checkIn;
       if (response && checkIn?.notificationId === response.notification.request.identifier) {
         router.push('/screens/SafetyCheckIn');

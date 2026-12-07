@@ -19,13 +19,17 @@ import time
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 if __package__:
+    from .account_recovery import init_recovery, router_for as recovery_router
     from .arrival_alerts import init_arrivals, router_for, run_arrivals
 else:
+    from account_recovery import init_recovery, router_for as recovery_router
     from arrival_alerts import init_arrivals, router_for, run_arrivals
 
 DB_PATH = os.environ.get("AROVATE_DB_PATH", str(Path(__file__).with_name("data") / "arovate.sqlite3"))
@@ -69,6 +73,7 @@ def init_database():
         CREATE INDEX IF NOT EXISTS sos_by_owner_and_state ON sos(user_id, active);
         """)
         init_arrivals(db)
+        init_recovery(db)
 
 
 @asynccontextmanager
@@ -87,9 +92,24 @@ app = FastAPI(title="AroVate API", version="2.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.environ.get("AROVATE_CORS_ORIGINS", "http://localhost:8081,http://localhost:3000").split(",") if origin.strip()],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exception):
+    # Validation responses must never echo passwords, recovery codes, or medical data.
+    return JSONResponse(status_code=422, content={"detail": "Check the required fields and their formats."})
+
+
+@app.middleware("http")
+async def private_responses(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 security = HTTPBearer(auto_error=False)
 
 
@@ -153,6 +173,9 @@ def create_session(user_id, email):
     return {"token": token, "user": {"id": user_id, "email": email}, "expires_in": SESSION_SECONDS}
 
 
+app.include_router(recovery_router(database, current_user, auth_limit, password_hash))
+
+
 @app.post("/api/auth/register", status_code=201, dependencies=[Depends(auth_limit)])
 def register(credentials: Credentials):
     user_id = str(uuid.uuid4())
@@ -187,6 +210,10 @@ def logout(user_id=Depends(current_user), credentials: HTTPAuthorizationCredenti
 @app.delete("/api/account")
 def delete_account(user_id=Depends(current_user)):
     with database() as db:
+        db.execute(
+            "DELETE FROM email_request_limits WHERE email = (SELECT email FROM users WHERE id = ?)",
+            (user_id,),
+        )
         db.execute("DELETE FROM users WHERE id = ?", (user_id,))
     return {"message": "Cloud account and associated data deleted"}
 

@@ -1,0 +1,37 @@
+import { StyleSheet, Text } from 'react-native';
+import Card from '../../components/ui/Card';
+import Screen from '../../components/ui/Screen';
+import { Theme } from '../../constants/theme';
+
+export default function PrivacyScreen() {
+  return (
+    <Screen scrollable contentStyle={styles.content}>
+      <Card style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Your device</Text>
+        <Text style={styles.copy}>Profile details, contacts, trips, reports, and recordings are saved in this app’s local storage. Profile data and audio are not application-encrypted. The account session token uses Keychain on iPhone.</Text>
+        <Text style={styles.copy}>Use Settings to delete device data. Deleting device data keeps your cloud account and any scheduled server arrival alerts. Cancel those alerts online first.</Text>
+      </Card>
+      <Card style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Your account</Text>
+        <Text style={styles.copy}>Signing in allows SOS activity to sync to your account. Cloud backup uploads your profile, medical details, contacts, reports, trips, and preferences after confirmation. Audio files stay on the device unless shared separately.</Text>
+        <Text style={styles.copy}>Deleting your account removes its server records and arrival alerts. Copies already sent to a contact or external provider are controlled by that recipient or provider.</Text>
+      </Card>
+      <Card style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Location and messages</Text>
+        <Text style={styles.copy}>Location is requested when you use a location feature. Messages include a location snapshot and its time. Itinerary checks use your manual arrival confirmation.</Text>
+        <Text style={styles.copy}>Missed-arrival texts share your name and expected stop with the consenting contact through the configured SMS provider. Email codes are sent through the configured mail service. Loading weather shares approximate coordinates with Open-Meteo.</Text>
+      </Card>
+      <Card style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Help with alerts</Text>
+        <Text style={styles.copy}>The arrival screen shows the latest server status. If delivery fails or is unconfirmed, call your contact directly. Confirm arrival, extend, or cancel while connected before an alert is processed.</Text>
+        <Text style={styles.copy}>For immediate help, use the emergency number for your current location. AroVate does not dispatch responders.</Text>
+      </Card>
+    </Screen>
+  );
+}
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 20, gap: 16 },
+  card: { gap: 12 },
+  heading: { color: Theme.colors.text, fontSize: 19, fontWeight: '700' },
+  copy: { color: Theme.colors.subtleText, fontSize: 14, lineHeight: 22 },
+});

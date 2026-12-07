@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { Alert, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import AppButton from '../../components/ui/AppButton';
 import Card from '../../components/ui/Card';
 import Screen from '../../components/ui/Screen';
@@ -10,7 +11,7 @@ import { isDateOnly, uniqueId } from '../../src/lib/validation';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
 
-type Status = 'scheduled' | 'arrived' | 'cancelled' | 'submitting' | 'submitted' | 'failed' | 'unconfirmed';
+type Status = 'scheduled' | 'arrived' | 'cancelled' | 'submitting' | 'submitted' | 'failed' | 'unconfirmed' | 'expired' | 'delivered';
 type Arrival = { id: string; stop: string; deadline: string; alert_after: string; phone: string; status: Status };
 type Overview = { arrivals: Arrival[]; sms_configured: boolean };
 const statusLabels: Record<Status, string> = {
@@ -18,9 +19,11 @@ const statusLabels: Record<Status, string> = {
   arrived: 'Arrival confirmed',
   cancelled: 'Cancelled',
   submitting: 'Submitting SMS',
-  submitted: 'SMS accepted by provider. Delivery is unverified.',
+  submitted: 'SMS accepted. Waiting for delivery confirmation.',
+  delivered: 'Provider reports SMS delivered.',
   failed: 'SMS failed. Contact your trusted person directly.',
   unconfirmed: 'SMS submission unconfirmed. Contact your trusted person directly.',
+  expired: 'Alert expired before it could be sent. Contact your trusted person directly.',
 };
 
 export default function ItineraryAlerts() {
@@ -51,6 +54,8 @@ export default function ItineraryAlerts() {
 
   useFocusEffect(useCallback(() => {
     void refresh();
+    const interval = setInterval(refresh, 15_000);
+    return () => clearInterval(interval);
   }, [refresh]));
 
   const run = async (work: () => Promise<string>) => {
@@ -103,13 +108,37 @@ export default function ItineraryAlerts() {
     return action === 'arrive' ? 'Arrival confirmed by the server.' : 'The alert was cancelled.';
   });
 
+  const extend = (arrival: Arrival) => {
+    const deadline = new Date(Math.max(Date.now(), Date.parse(arrival.deadline)) + 30 * 60_000);
+    Alert.alert(
+      'Extend arrival time?',
+      `New arrival time: ${deadline.toLocaleString()}. The alert time moves when the server confirms.`,
+      [
+        { text: 'Keep current time', style: 'cancel' },
+        { text: 'Extend', onPress: () => run(async () => {
+          const saved = await apiRequest<Arrival>(`/api/arrivals/${arrival.id}/deadline`, {
+            method: 'PATCH', token, body: { previous_deadline: arrival.deadline, deadline: deadline.toISOString() },
+          });
+          setOverview(current => current?.session === token ? {
+            ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
+          } : current);
+          return `Arrival time updated to ${new Date(saved.deadline).toLocaleString()}.`;
+        }) },
+      ],
+    );
+  };
+
   return (
     <Screen scrollable contentStyle={styles.content}>
-      <Text style={styles.copy}>Set an expected stop and arrival time. If you haven’t checked in ten minutes after that time, the server attempts to text your trusted contact. Check in online when you arrive, or cancel and reschedule if your plans change.</Text>
+      <Text style={styles.copy}>Set an expected stop and arrival time. If you haven’t checked in ten minutes after that time, the server attempts to text your trusted contact. Check in online when you arrive. If plans change, extend the deadline or cancel the alert.</Text>
       {!token && <AppButton title="Open account settings" onPress={() => router.push('/screens/Account')} />}
       {token && !API_URL && <Text style={styles.copy}>This build has no connected backend.</Text>}
       {token && API_URL && (
         <>
+          {Platform.OS !== 'web' && <AppButton title="Enable arrival reminders" variant="ghost" onPress={() => run(async () => {
+            const permission = await Notifications.requestPermissionsAsync();
+            return permission.granted ? 'Reminders enabled. Upcoming stops will sync within one minute.' : 'Reminders are off. Enable them in device settings.';
+          })} />}
           <AppButton title="Refresh alert status" variant="ghost" disabled={busy} onPress={refresh} />
           {data && !data.sms_configured && <Text style={styles.copy}>Automatic SMS is unavailable on this server.</Text>}
           {data?.arrivals.map(arrival => (
@@ -121,6 +150,7 @@ export default function ItineraryAlerts() {
               {arrival.status === 'scheduled' && (
                 <>
                   <AppButton title="I’ve arrived" disabled={busy} onPress={() => update(arrival.id, 'arrive')} />
+                  <AppButton title="Extend by 30 minutes" variant="ghost" disabled={busy} onPress={() => extend(arrival)} />
                   <AppButton title="Cancel arrival alert" variant="ghost" disabled={busy} onPress={() => {
                     Alert.alert('Cancel this arrival alert?', 'Your contact will no longer be alerted for this stop once the server confirms cancellation.', [
                       { text: 'Keep alert', style: 'cancel' },

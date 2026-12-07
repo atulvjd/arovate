@@ -28,7 +28,7 @@ export default function SettingsScreen() {
     setDialerFeedback(`Saved ${normalized} for ${destination.trim()} on this device.`);
   };
   const [busy, setBusy] = useState(false);
-  const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account and backup are kept.', [
+  const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account, backup, and scheduled server alerts are kept. Cancel arrival alerts online before deleting device data.', [
     { text: 'Cancel', style: 'cancel' }, { text: 'Delete device data', style: 'destructive', onPress: async () => {
       setBusy(true);
       try {
@@ -77,7 +77,8 @@ export default function SettingsScreen() {
     <Card style={styles.card}><Text style={styles.subtitle}>Permissions</Text><Text style={styles.description}>Enable location for position sharing, microphone access for recording, and notifications for check-in reminders.</Text>
       <AppButton title="Open device settings" variant="ghost" onPress={() => { void Linking.openSettings().catch(error => Alert.alert('Settings unavailable', errorMessage(error))); }} />
     </Card>
-    <Card style={styles.card}><Text style={styles.subtitle}>Your data</Text><Text style={styles.description}>Profile details, contacts, trips, reports, and audio files stay on this device until you choose to share or upload them. Your native account session is kept in the iPhone Keychain. Profile data and audio are stored in the app’s local storage.</Text>
+    <Card style={styles.card}><Text style={styles.subtitle}>Your data</Text>
+      <AppButton title="Privacy and help" variant="ghost" onPress={() => router.push('/screens/Privacy')} /><Text style={styles.description}>Profile details, contacts, trips, reports, and audio files stay on this device until you choose to share or upload them. Your native account session is kept in the iPhone Keychain. Profile data and audio are stored in the app’s local storage.</Text>
       <Text style={styles.description}>Cloud backups are optional and include your profile and medical details. Audio files and active reminders are excluded. Deleting device data leaves cloud data intact; deleting your cloud account leaves device data intact.</Text>
       <AppButton title="Account, backup & cloud deletion" onPress={() => router.push('/screens/Account')} />
       <AppButton title="Delete device data" variant="ghost" loading={busy} onPress={clearDeviceData} />

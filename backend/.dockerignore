@@ -4,3 +4,4 @@
 !server.py
 !backup_db.py
 !arrival_alerts.py
+!account_recovery.py

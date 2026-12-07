@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from backend import arrival_alerts, server
+from backend import account_recovery, arrival_alerts, server
 
 
 class ApiTests(unittest.TestCase):
@@ -65,6 +65,101 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/arrivals/missed/arrive', headers=self.a).status_code, 409)
             statuses = {item['id']: item['status'] for item in self.client.get('/api/arrivals', headers=self.a).json()['arrivals']}
             self.assertEqual(statuses, {'arrived': 'arrived', 'cancelled': 'cancelled', 'missed': 'submitted'})
+
+    def test_arrival_extension_and_stale_alert_expiration(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = ?", ('first@example.com',)).fetchone()[0]
+        phone = '+15551234567'
+        deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+        later = deadline + timedelta(minutes=30)
+        payload = {
+            'stop': 'Example restaurant', 'traveler': 'Example Traveler',
+            'deadline': deadline.isoformat(), 'phone': phone, 'consent': True,
+        }
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32,
+            'TWILIO_AUTH_TOKEN': 'test-token', 'TWILIO_FROM_NUMBER': '+15551234568',
+            'AROVATE_ARRIVAL_RECIPIENTS': f'{owner}:{phone}',
+        }):
+            for name in ('extended', 'stale'):
+                result = self.client.put(f'/api/arrivals/{name}', headers=self.a, json={**payload, 'id': name})
+                self.assertEqual(result.status_code, 200, result.text)
+            path = '/api/arrivals/extended/deadline'
+            change = {'previous_deadline': deadline.isoformat(), 'deadline': later.isoformat()}
+            self.assertEqual(self.client.patch(path, headers=self.b, json=change).status_code, 404)
+            saved = self.client.patch(path, headers=self.a, json=change)
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(saved.json()['deadline'], later.isoformat())
+            self.assertEqual(self.client.patch(path, headers=self.a, json=change).json(), saved.json())
+            changed_again = {**change, 'deadline': (later + timedelta(minutes=30)).isoformat()}
+            self.assertEqual(self.client.patch(path, headers=self.a, json=changed_again).status_code, 409)
+            with server.database() as db:
+                db.execute("UPDATE arrival_checks SET deadline = ? WHERE id = 'stale'", (deadline.timestamp() - 7200,))
+            send = Mock(return_value='submitted')
+            self.assertFalse(arrival_alerts.process_next(server.database, send, deadline.timestamp() + arrival_alerts.GRACE_SECONDS))
+            send.assert_not_called()
+            self.assertTrue(arrival_alerts.process_next(server.database, send, later.timestamp() + arrival_alerts.GRACE_SECONDS))
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0]['id'], 'extended')
+            self.assertEqual(self.client.patch(path, headers=self.a, json=change).status_code, 409)
+            statuses = {item['id']: item['status'] for item in self.client.get('/api/arrivals', headers=self.a).json()['arrivals']}
+            self.assertEqual(statuses, {'extended': 'submitted', 'stale': 'expired'})
+
+    def test_email_codes_are_private_single_use_and_reset_revokes_sessions(self):
+        with patch.dict('os.environ', {'AROVATE_SMTP_HOST': 'example.test', 'AROVATE_MAIL_FROM': 'app@example.test'}):
+            with patch.object(account_recovery, 'send_code') as mail:
+                response = self.client.post('/api/auth/request-verification', headers=self.a)
+                self.assertEqual(response.status_code, 200)
+                code = mail.call_args.args[1]
+                self.assertNotIn(code, response.text)
+                self.assertEqual(self.client.post('/api/auth/verify-email', headers=self.b, json={'code': code}).status_code, 400)
+                self.assertEqual(self.client.post('/api/auth/verify-email', headers=self.a, json={'code': code}).status_code, 200)
+                self.assertTrue(self.client.get('/api/auth/email-status', headers=self.a).json()['verified'])
+                self.assertEqual(self.client.post('/api/auth/verify-email', headers=self.a, json={'code': code}).status_code, 400)
+                existing = self.client.post('/api/auth/request-reset', json={'email': 'first@example.com'})
+                reset_code = mail.call_args.args[1]
+                missing = self.client.post('/api/auth/request-reset', json={'email': 'missing@example.com'})
+                self.assertEqual(existing.json(), missing.json())
+                result = self.client.post('/api/auth/reset-password', json={'code': reset_code, 'password': 'new-test-password-123'})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(self.client.get('/api/backup', headers=self.a).status_code, 401)
+                self.assertEqual(self.client.post('/api/auth/reset-password', json={'code': reset_code, 'password': 'another-password-123'}).status_code, 400)
+                self.assertEqual(self.client.post('/api/auth/login', json={'email': 'first@example.com', 'password': 'new-test-password-123'}).status_code, 200)
+                invalid = self.client.post('/api/auth/login', json={'email': 'bad', 'password': 'secret'})
+                self.assertNotIn('secret', invalid.text)
+
+    def test_expired_reset_code_cannot_change_password(self):
+        with patch.dict('os.environ', {'AROVATE_SMTP_HOST': 'example.test', 'AROVATE_MAIL_FROM': 'app@example.test'}):
+            with patch.object(account_recovery, 'send_code') as mail:
+                self.client.post('/api/auth/request-reset', json={'email': 'first@example.com'})
+                code = mail.call_args.args[1]
+        with server.database() as db:
+            db.execute('UPDATE email_codes SET expires = 1')
+        response = self.client.post('/api/auth/reset-password', json={'code': code, 'password': 'replacement-password'})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get('/api/backup', headers=self.a).status_code, 200)
+
+    def test_sms_receipt_updates_only_matching_submission(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = 'first@example.com'").fetchone()[0]
+            db.execute(
+                "INSERT INTO arrival_checks (owner,id,stop,traveler,deadline,phone,status,message_sid) VALUES (?,?,?,?,?,?,?,?)",
+                (owner, 'receipt', 'Example', 'Traveler', 1, '+15551234567', 'submitted', 'SM' + '1' * 32),
+            )
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32, 'TWILIO_AUTH_TOKEN': 'test',
+            'TWILIO_FROM_NUMBER': '+15551234568',
+        }):
+            response = Mock()
+            response.read.return_value = b'{"status":"delivered"}'
+            context = Mock()
+            context.__enter__ = Mock(return_value=response)
+            context.__exit__ = Mock(return_value=False)
+            with patch.object(arrival_alerts, 'urlopen', return_value=context):
+                arrival_alerts.check_receipt(server.database, 1000)
+        result = self.client.get('/api/arrivals', headers=self.a).json()
+        self.assertEqual(result['arrivals'][0]['status'], 'delivered')
+        self.assertEqual(self.client.get('/api/arrivals', headers=self.b).json()['arrivals'], [])
 
     def test_authentication_and_revocation(self):
         self.assertEqual(self.client.get('/api/backup').status_code, 401)
