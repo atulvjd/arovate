@@ -1,12 +1,13 @@
 """Integration tests against a temporary SQLite database, never user data."""
 from datetime import datetime, timezone, timedelta
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from backend import account_recovery, arrival_alerts, server
+from backend import account_recovery, arrival_alerts, private_records, server
 
 
 class ApiTests(unittest.TestCase):
@@ -160,6 +161,50 @@ class ApiTests(unittest.TestCase):
         result = self.client.get('/api/arrivals', headers=self.a).json()
         self.assertEqual(result['arrivals'][0]['status'], 'delivered')
         self.assertEqual(self.client.get('/api/arrivals', headers=self.b).json()['arrivals'], [])
+
+    def test_private_backup_encryption_migration_and_context(self):
+        data = {'userProfile': {'name': 'Private Traveler'}}
+        self.assertEqual(self.client.put('/api/backup', headers=self.a, json={'revision': 0, 'data': data}).status_code, 200)
+        with server.database() as db:
+            row = db.execute('SELECT user_id, data FROM backups').fetchone()
+            self.assertNotIn('Private Traveler', row['data'])
+            self.assertTrue(row['data'].startswith(private_records.PREFIX))
+            cipher = private_records.load_cipher(server.DB_PATH)
+            with self.assertRaises(ValueError):
+                private_records.unseal(cipher, row['data'], 'backup:another-owner')
+            db.execute('UPDATE backups SET data = ?', (json.dumps(data),))
+        server.init_database()
+        self.assertEqual(self.client.get('/api/backup', headers=self.a).json()['data'], data)
+        with server.database() as db:
+            self.assertTrue(db.execute('SELECT data FROM backups').fetchone()[0].startswith(private_records.PREFIX))
+        self.assertEqual(self.client.get('/api/backup', headers=self.b).json()['data'], None)
+
+    def test_session_creation_rechecks_password_after_reset(self):
+        with server.database() as db:
+            row = db.execute("SELECT * FROM users WHERE email = 'first@example.com'").fetchone()
+            db.execute("UPDATE users SET password = ? WHERE id = ?", (server.password_hash('new-password-123'), row['id']))
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as failure:
+            server.create_session(row['id'], row['email'], row['password'])
+        self.assertEqual(failure.exception.status_code, 401)
+
+    def test_concurrent_arrival_workers_submit_only_once(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = 'first@example.com'").fetchone()[0]
+            db.execute(
+                "INSERT INTO arrival_checks (owner,id,stop,traveler,deadline,phone,status) VALUES (?,?,?,?,?,?,?)",
+                (owner, 'concurrent', 'Example', 'Traveler', 1000, '+15551234567', 'scheduled'),
+            )
+        send = Mock(return_value='submitted')
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32, 'TWILIO_AUTH_TOKEN': 'test',
+            'TWILIO_FROM_NUMBER': '+15551234568',
+            'AROVATE_ARRIVAL_RECIPIENTS': f'{owner}:+15551234567',
+        }):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(lambda _: arrival_alerts.process_next(server.database, send, 1600), range(4)))
+        self.assertEqual(sum(results), 1)
+        send.assert_called_once()
 
     def test_authentication_and_revocation(self):
         self.assertEqual(self.client.get('/api/backup').status_code, 401)

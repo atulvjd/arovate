@@ -48,3 +48,6 @@ backend/data/
 .venv/
 __pycache__/
 *.pyc
+
+# Encrypted database key sidecars
+*.sqlite3.key

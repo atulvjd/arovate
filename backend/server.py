@@ -26,9 +26,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 if __package__:
+    from .private_records import load_cipher, seal, unseal, migrate
     from .account_recovery import init_recovery, router_for as recovery_router
     from .arrival_alerts import init_arrivals, router_for, run_arrivals
 else:
+    from private_records import load_cipher, seal, unseal, migrate
     from account_recovery import init_recovery, router_for as recovery_router
     from arrival_alerts import init_arrivals, router_for, run_arrivals
 
@@ -74,6 +76,7 @@ def init_database():
         """)
         init_arrivals(db)
         init_recovery(db)
+        migrate(db, load_cipher(DB_PATH))
 
 
 @asynccontextmanager
@@ -165,9 +168,13 @@ class Credentials(BaseModel):
         return value
 
 
-def create_session(user_id, email):
+def create_session(user_id, email, expected_password):
     token = secrets.token_urlsafe(32)
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute("SELECT password FROM users WHERE id = ?", (user_id,)).fetchone()
+        if current is None or not hmac.compare_digest(current["password"], expected_password):
+            raise HTTPException(401, "Account credentials changed. Please sign in again.")
         db.execute("DELETE FROM sessions WHERE expires <= ?", (time.time(),))
         db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token_hash(token), user_id, time.time() + SESSION_SECONDS))
     return {"token": token, "user": {"id": user_id, "email": email}, "expires_in": SESSION_SECONDS}
@@ -185,7 +192,7 @@ def register(credentials: Credentials):
             db.execute("INSERT INTO users VALUES (?, ?, ?)", (user_id, credentials.email, hashed))
     except sqlite3.IntegrityError:
         raise HTTPException(409, "An account with this email already exists.")
-    return create_session(user_id, credentials.email)
+    return create_session(user_id, credentials.email, hashed)
 
 
 @app.post("/api/auth/login", dependencies=[Depends(auth_limit)])
@@ -197,7 +204,7 @@ def login(credentials: Credentials):
     candidate = password_hash(credentials.password, salt)
     if row is None or not hmac.compare_digest(candidate, row["password"]):
         raise HTTPException(401, "Email or password is incorrect.")
-    return create_session(row["id"], row["email"])
+    return create_session(row["id"], row["email"], row["password"])
 
 
 @app.post("/api/auth/logout")
@@ -239,7 +246,7 @@ def get_backup(user_id=Depends(current_user)):
         row = db.execute("SELECT * FROM backups WHERE user_id = ?", (user_id,)).fetchone()
     if not row:
         return {"revision": 0, "data": None, "updated_at": None}
-    return {"revision": row["revision"], "data": json.loads(row["data"]), "updated_at": row["updated_at"]}
+    return {"revision": row["revision"], "data": unseal(load_cipher(DB_PATH), row["data"], "backup:" + user_id), "updated_at": row["updated_at"]}
 
 
 @app.put("/api/backup")
@@ -252,7 +259,7 @@ def save_backup(backup: Backup, user_id=Depends(current_user)):
         revision = row[0] if row else 0
         if backup.revision != revision:
             raise HTTPException(409, "Cloud data changed. Reload cloud status before uploading again.")
-        db.execute("INSERT INTO backups VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision, data=excluded.data, updated_at=excluded.updated_at", (user_id, revision + 1, json.dumps(backup.data), updated_at))
+        db.execute("INSERT INTO backups VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision, data=excluded.data, updated_at=excluded.updated_at", (user_id, revision + 1, seal(load_cipher(DB_PATH), backup.data, "backup:" + user_id), updated_at))
     return {"revision": revision + 1, "updated_at": updated_at}
 
 
@@ -279,16 +286,16 @@ def submit_report(report_id: str, report: IncidentReport, user_id=Depends(curren
         raise HTTPException(422, "Report ID does not match")
     payload = {**report.model_dump(mode="json"), "status": "pending", "received_at": now()}
     with database() as db:
-        db.execute("INSERT OR IGNORE INTO reports VALUES (?, ?, ?, ?)", (user_id, report_id, json.dumps(payload), now()))
-        row = db.execute("SELECT data FROM reports WHERE user_id = ? AND id = ?", (user_id, report_id)).fetchone()
-    return json.loads(row[0])
+        db.execute("INSERT OR IGNORE INTO reports VALUES (?, ?, ?, ?)", (user_id, report_id, seal(load_cipher(DB_PATH), payload, "report:" + user_id + ":" + report_id), now()))
+        row = db.execute("SELECT id, data FROM reports WHERE user_id = ? AND id = ?", (user_id, report_id)).fetchone()
+    return unseal(load_cipher(DB_PATH), row["data"], "report:" + user_id + ":" + report_id)
 
 
 @app.get("/api/reports")
 def get_reports(user_id=Depends(current_user)):
     with database() as db:
-        rows = db.execute("SELECT data FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", (user_id,)).fetchall()
-    return {"reports": [json.loads(row[0]) for row in rows]}
+        rows = db.execute("SELECT id, data FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", (user_id,)).fetchall()
+    return {"reports": [unseal(load_cipher(DB_PATH), row["data"], "report:" + user_id + ":" + row["id"]) for row in rows]}
 
 
 class SOSAlert(BaseModel):
