@@ -206,6 +206,68 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(sum(results), 1)
         send.assert_called_once()
 
+    def test_cab_acknowledgement_suppresses_backup_without_confirming_arrival(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = 'first@example.com'").fetchone()[0]
+        deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+        primary, backup = '+15551234567', '+15551234569'
+        payload = {
+            'id': 'cab', 'stop': 'Restaurant Example', 'traveler': 'Example Traveler',
+            'phone': primary, 'backup_phone': backup, 'cab': 'Example cab 123',
+            'latitude': 12.0, 'longitude': 77.0, 'deadline': deadline.isoformat(), 'consent': True,
+        }
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32, 'TWILIO_AUTH_TOKEN': 'test',
+            'TWILIO_FROM_NUMBER': '+15551234568', 'AROVATE_PUBLIC_ORIGIN': 'https://example.test',
+            'AROVATE_ARRIVAL_RECIPIENTS': f'{owner}:{primary},{owner}:{backup}',
+        }):
+            created = self.client.put('/api/arrivals/cab', headers=self.a, json=payload)
+            self.assertEqual(created.status_code, 200, created.text)
+            self.assertEqual(created.json()['cab'], 'Example cab 123')
+            self.assertEqual(self.client.put('/api/arrivals/cab', headers=self.a, json=payload).json(), created.json())
+            self.assertEqual(self.client.put('/api/arrivals/cab', headers=self.a, json={**payload, 'cab': 'different'}).status_code, 409)
+            send = Mock(return_value=('submitted', 'SM' + '1' * 32))
+            due = deadline.timestamp() + 600
+            self.assertTrue(arrival_alerts.process_next(server.database, send, due))
+            url = send.call_args.args[0]['ack_url']
+            token = url.split('/')[-1]
+            page = self.client.get('/api/arrivals/ack/' + token)
+            self.assertEqual(page.status_code, 200)
+            self.assertNotIn('Example Traveler', page.text)
+            self.assertIn("no-referrer", page.headers['referrer-policy'])
+            before = self.client.get('/api/arrivals', headers=self.a).json()['arrivals'][0]
+            self.assertIsNone(before['acknowledged_at'])
+            self.assertEqual(self.client.post('/api/arrivals/ack/' + token).status_code, 200)
+            self.assertFalse(arrival_alerts.process_backup(server.database, send, due + 600))
+            self.assertEqual(send.call_count, 1)
+            after = self.client.get('/api/arrivals', headers=self.a).json()['arrivals'][0]
+            self.assertTrue(after['acknowledged_at'])
+            self.assertEqual(after['status'], 'submitted')
+            self.assertEqual(self.client.get('/api/arrivals', headers=self.b).json()['arrivals'], [])
+            self.assertEqual(self.client.get('/api/arrivals/ack/' + 'x' * 43).status_code, 404)
+            self.client.delete('/api/account', headers=self.a)
+            self.assertEqual(self.client.get('/api/arrivals/ack/' + token).status_code, 404)
+
+    def test_backup_escalation_waits_and_sends_once(self):
+        with server.database() as db:
+            owner = db.execute("SELECT id FROM users WHERE email = 'first@example.com'").fetchone()[0]
+            db.execute(
+                """INSERT INTO arrival_checks (owner,id,stop,traveler,deadline,phone,status,claimed_at,backup_phone)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (owner, 'backup', 'Example', 'Traveler', 1000, '+15551234567', 'submitted', 1600, '+15551234569'),
+            )
+        send = Mock(return_value=('submitted', 'SM' + '2' * 32))
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32, 'TWILIO_AUTH_TOKEN': 'test',
+            'TWILIO_FROM_NUMBER': '+15551234568',
+            'AROVATE_ARRIVAL_RECIPIENTS': f'{owner}:+15551234569',
+        }):
+            self.assertFalse(arrival_alerts.process_backup(server.database, send, 2199))
+            self.assertTrue(arrival_alerts.process_backup(server.database, send, 2200))
+            self.assertFalse(arrival_alerts.process_backup(server.database, send, 2201))
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0]['phone'], '+15551234569')
+
     def test_authentication_and_revocation(self):
         self.assertEqual(self.client.get('/api/backup').status_code, 401)
         self.assertEqual(self.client.post('/api/auth/login', json={'email': 'first@example.com', 'password': 'incorrect-password'}).status_code, 401)

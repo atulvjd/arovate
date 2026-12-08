@@ -14,6 +14,7 @@ def clean(database_path, days, apply=False):
     placeholders = ','.join('?' for _ in terminal)
     query = f"FROM arrival_checks WHERE deadline < ? AND status IN ({placeholders})"
     with closing(sqlite3.connect(f"{Path(database_path).resolve().as_uri()}?mode=rw", uri=True)) as db:
+        db.execute('PRAGMA foreign_keys = ON')
         with db:
             db.execute('BEGIN IMMEDIATE')
             count = db.execute('SELECT count(*) ' + query, (cutoff, *terminal)).fetchone()[0]
