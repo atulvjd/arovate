@@ -46,11 +46,19 @@ The signed-in app queues SOS start and end updates on the device and retries whi
 
 ### Itinerary arrival alerts
 
-Open **Trips → Itinerary arrival alerts** to schedule a stop for a consenting trusted contact. Enter the expected arrival in the phone’s current time zone. Confirm arrival online, extend the deadline, or cancel before the alert is claimed. The server attempts a text ten minutes after the deadline when there is no confirmation. The message tells the contact who missed the check-in and where they were expected. This flow does not track background GPS or contact authorities.
+Open **Trips → Itinerary arrival alerts** to schedule a stop for a consenting trusted contact. Enter the expected arrival in the phone’s current time zone. Confirm arrival online, extend the deadline, or cancel before the alert is claimed. The server attempts a text ten minutes after the deadline when there is no confirmation. The message tells the contact who missed the check-in and where they were expected. Destination geofencing is opt-in and prompts for confirmation. Alerts are sent to trusted contacts.
 
 Enable pilot SMS by keeping the HTTPS API running and configuring the Twilio sender variables in `backend/.env.example`. Add authorized pairs to `AROVATE_ARRIVAL_RECIPIENTS` in the form `ACCOUNT_UUID:+COUNTRYCODEPHONENUMBER`. The account UUID is returned as `user.id` by registration or login. Only add recipients who have agreed to receive these alerts. The sender must support the destination and your messaging use case.
 
 If the server cannot attempt a text within one hour after the alert becomes due, the alert expires instead of sending an outdated message. The app shows whether the provider accepted the SMS request and polls for provider-reported delivery. Ambiguous transport failures are reported as unconfirmed and are not retried automatically to avoid duplicate alerts. Use a consenting test recipient and verify the real sender in your deployment before relying on alerts.
+
+### Cab journeys and acknowledgement
+
+Arrival alerts can include a cab plate or driver details. Add an optional second consenting, allowlisted contact to escalate ten minutes after the first SMS attempt if no contact has acknowledged. Configure `AROVATE_PUBLIC_ORIGIN` to the public HTTPS API origin to enable acknowledgement links and backup contacts. Links are bearer capabilities, expire 48 hours after the arrival deadline, and show a confirmation page without traveler details. Opening a link does not acknowledge it. A contact must submit the confirmation. Acknowledgement means someone intends to follow up, and is separate from arrival or safety confirmation. A backup send already in progress can still complete after acknowledgement.
+
+To enable nearby-destination prompts, enter destination coordinates and enable the reminder on the saved journey. This requests notification and background location permission. The OS monitors one 150 m destination region at a time and prompts you to confirm arrival online. Background behavior must be verified on each target device, and iOS requires an installed native build rather than Expo Go. Extending a journey refreshes its stored deadline. Cancelling, arriving, signing out, or expiry removes monitoring when reconciled on the device. Server alerts remain authoritative when the phone is offline or monitoring is unavailable.
+
+Help includes a self-contained practice journey that sends no messages or calls. Personal details and the offline emergency card include accommodation, embassy phone, and insurance assistance.
 
 ### Account email and alert receipts
 
