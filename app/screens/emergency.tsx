@@ -50,6 +50,12 @@ export default function EmergencyScreen({ footerInset = 0 }: Props) {
     ['Allergies', userProfile.medicalInfo.allergies],
     ['Medical conditions', userProfile.medicalInfo.medicalConditions],
     ['Medications', userProfile.medicalInfo.medications],
+    ['Accommodation', userProfile.currentHotel],
+    ['Accommodation address', userProfile.hotelAddress],
+    ['Accommodation phone', userProfile.hotelPhone],
+    ['Embassy', userProfile.embassyName],
+    ['Embassy phone', userProfile.embassyPhone],
+    ['Insurance assistance', userProfile.insuranceEmergencyNumber],
   ].filter(([, value]) => value?.trim());
 
   const stopRecording = useCallback(async () => {

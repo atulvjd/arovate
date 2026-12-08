@@ -63,6 +63,13 @@ export default function UserProfileScreen() {
           <Field label="Medical conditions" multiline value={medicalInfo.medicalConditions} onChange={medicalConditions => updateUserProfile({ medicalInfo: { medicalConditions } })} />
         </View>
       </Collapsible>
+      <Collapsible title="Embassy and insurance assistance">
+        <View style={styles.card}>
+          <Field label="Embassy name" value={userProfile.embassyName} onChange={embassyName => updateUserProfile({ embassyName })} />
+          <Field label="Embassy phone" phone value={userProfile.embassyPhone} onChange={embassyPhone => updateUserProfile({ embassyPhone })} />
+          <Field label="Insurance assistance phone" phone value={userProfile.insuranceEmergencyNumber} onChange={insuranceEmergencyNumber => updateUserProfile({ insuranceEmergencyNumber })} />
+        </View>
+      </Collapsible>
       {savedFamily.length > 0 && (
         <Collapsible title="Saved family contacts">
           <View style={styles.card}>
