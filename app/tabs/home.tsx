@@ -59,7 +59,7 @@ export default function HomeScreen() {
           onPress={() => router.push('/screens/SafetyCheckIn')}
         />
         <ActionRow
-          title="Itinerary arrival alerts"
+          title="Cab and arrival alerts"
           detail="Schedule a stop and a missed-arrival alert"
           icon="calendar-outline"
           onPress={() => router.push('/screens/ItineraryAlerts')}

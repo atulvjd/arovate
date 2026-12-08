@@ -37,7 +37,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Include your current location in messages and directions you choose to open."
+          "locationWhenInUsePermission": "Include your current location in messages and directions you choose to open.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "Notify you when you reach a cab journey destination you chose to monitor."
         }
       ],
       [

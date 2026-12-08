@@ -29,8 +29,8 @@ export default function PrivacyScreen() {
       </Card>
       <Card style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Location and messages</Text>
-        <Text style={styles.copy}>Location is requested when you use a location feature. Messages include a location snapshot and its time. Itinerary checks use your manual arrival confirmation.</Text>
-        <Text style={styles.copy}>Missed-arrival texts share your name and expected stop with the consenting contact through the configured SMS provider. Email codes are sent through the configured mail service. Loading weather shares approximate coordinates with Open-Meteo.</Text>
+        <Text style={styles.copy}>Location is requested when you use a location feature. Messages include a location snapshot and its time. Itinerary checks use your manual arrival confirmation. If enabled for a journey, background geofencing uses your destination coordinates to notify you nearby. Your phone may delay these prompts.</Text>
+        <Text style={styles.copy}>Missed-arrival texts share your name, expected stop, and saved cab details with the consenting contact through the configured SMS provider. Email codes are sent through the configured mail service. Loading weather shares approximate coordinates with Open-Meteo.</Text>
       </Card>
       <Card style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Help with alerts</Text>

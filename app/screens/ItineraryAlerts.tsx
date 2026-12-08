@@ -3,17 +3,19 @@ import React, { useCallback, useRef, useState } from 'react';
 import * as Notifications from 'expo-notifications';
 import { Alert, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import AppButton from '../../components/ui/AppButton';
+import { Collapsible } from '../../components/ui/collapsible';
 import Card from '../../components/ui/Card';
 import Screen from '../../components/ui/Screen';
 import { Theme } from '../../constants/theme';
 import { API_URL, apiRequest, errorMessage } from '../../src/lib/api';
+import { reconcileJourneyGeofence, startJourneyGeofence, stopJourneyGeofence } from '../../src/lib/journey-geofence';
 import { isDateOnly, uniqueId } from '../../src/lib/validation';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
 
 type Status = 'scheduled' | 'arrived' | 'cancelled' | 'submitting' | 'submitted' | 'failed' | 'unconfirmed' | 'expired' | 'delivered';
-type Arrival = { id: string; stop: string; deadline: string; alert_after: string; phone: string; status: Status };
-type Overview = { arrivals: Arrival[]; sms_configured: boolean };
+type Arrival = { id: string; stop: string; deadline: string; alert_after: string; phone: string; status: Status; cab: string; backup_phone: string | null; backup_status: Status | null; acknowledged_at: number | null; latitude: number | null; longitude: number | null };
+type Overview = { arrivals: Arrival[]; sms_configured: boolean; acknowledgement_enabled: boolean };
 const statusLabels: Record<Status, string> = {
   scheduled: 'Monitoring',
   arrived: 'Arrival confirmed',
@@ -38,6 +40,10 @@ export default function ItineraryAlerts() {
   const traveler = useAppStore(state => state.userProfile.name).trim();
   const [overview, setOverview] = useState<(Overview & { session: string }) | null>(null);
   const [stop, setStop] = useState('');
+  const [cab, setCab] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [backupContactId, setBackupContactId] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [contactId, setContactId] = useState('');
@@ -47,6 +53,7 @@ export default function ItineraryAlerts() {
   const operationInProgress = useRef(false);
   const pending = useRef<{ body: string; id: string } | null>(null);
   const contact = contacts.find(item => item.id === contactId);
+  const backupContact = contacts.find(item => item.id === backupContactId);
   const data = overview?.session === token ? overview : null;
 
   const refresh = useCallback(async (afterMutation = false) => {
@@ -54,7 +61,10 @@ export default function ItineraryAlerts() {
     const version = ++requestVersion.current;
     try {
       const result = await apiRequest<Overview>('/api/arrivals', { token });
-      if (version === requestVersion.current && useAuthStore.getState().token === token) setOverview({ ...result, session: token });
+      if (version === requestVersion.current && useAuthStore.getState().token === token) {
+        setOverview({ ...result, session: token });
+        void reconcileJourneyGeofence(useAuthStore.getState().user?.id, result.arrivals.filter(item => item.status === 'scheduled')).catch(() => {});
+      }
     } catch (error) {
       if (version === requestVersion.current && useAuthStore.getState().token === token) setFeedback(errorMessage(error));
     }
@@ -97,13 +107,25 @@ export default function ItineraryAlerts() {
       setFeedback('Enter a valid local date and 24-hour time at least one minute from now.');
       return;
     }
-    const body = { stop: stop.trim(), traveler, deadline: deadline.toISOString(), phone, consent: true };
+    const backupPhone = data?.acknowledgement_enabled ? backupContact?.phone.replace(/[\s()-]/g, '') ?? null : null;
+    if (backupPhone && (!/^\+[1-9]\d{7,14}$/.test(backupPhone) || backupPhone === phone)) {
+      setFeedback('Choose a different backup contact with a country code.');
+      return;
+    }
+    const lat = latitude.trim() ? Number(latitude) : null;
+    const lon = longitude.trim() ? Number(longitude) : null;
+    if ((lat === null) !== (lon === null) || (lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90))
+      || (lon !== null && (!Number.isFinite(lon) || Math.abs(lon) > 180))) {
+      setFeedback('Enter both valid destination coordinates, or leave both empty.');
+      return;
+    }
+    const body = { cab: cab.trim(), backup_phone: backupPhone, latitude: lat, longitude: lon, stop: stop.trim(), traveler, deadline: deadline.toISOString(), phone, consent: true };
     const signature = JSON.stringify([token, body]);
     if (pending.current?.body !== signature) pending.current = { body: signature, id: uniqueId() };
     const id = pending.current.id;
     Alert.alert(
       'Enable missed-arrival SMS?',
-      `If you don’t confirm arrival by ${new Date(deadline.getTime() + 600_000).toLocaleString()}, the server will attempt to text ${contact.name} at ${phone}. The text includes your name and expected stop. Confirm they agreed to receive it.`,
+      `If you don’t confirm arrival by ${new Date(deadline.getTime() + 600_000).toLocaleString()}, the server will attempt to text ${contact.name} at ${phone}. The text includes your name, expected stop, and cab details. ${backupContact ? `If nobody acknowledges within ten more minutes, the server will attempt to text ${backupContact.name}. ` : ''}Confirm every selected contact agreed.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Contact agreed', onPress: () => run(async () => {
@@ -129,6 +151,7 @@ export default function ItineraryAlerts() {
       ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
     } : current);
     await refresh(true);
+    await stopJourneyGeofence(id).catch(() => {});
     return action === 'arrive' ? 'Arrival confirmed by the server.' : 'The alert was cancelled.';
   });
 
@@ -147,6 +170,7 @@ export default function ItineraryAlerts() {
           setOverview(current => current?.session === token ? {
             ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
           } : current);
+          await refresh(true);
           return `Arrival time updated to ${new Date(saved.deadline).toLocaleString()}.`;
         }) },
       ],
@@ -169,11 +193,28 @@ export default function ItineraryAlerts() {
           {data?.arrivals.map(arrival => (
             <Card key={arrival.id} style={styles.card}>
               <Text accessibilityRole="header" style={styles.heading}>{arrival.stop}</Text>
+              {!!arrival.cab && <Text style={styles.copy}>Cab · {arrival.cab}</Text>}
+              {arrival.acknowledged_at && <Text style={styles.status}>A contact acknowledged the alert at {new Date(arrival.acknowledged_at * 1000).toLocaleString()}. Arrival is still unconfirmed.</Text>}
+              {arrival.backup_phone && <Text style={styles.copy}>Backup contact · {arrival.backup_phone}{arrival.backup_status ? ` · ${statusLabels[arrival.backup_status]}` : ''}</Text>}
               <Text style={styles.copy}>Arrival due {new Date(arrival.deadline).toLocaleString()}</Text>
               <Text style={styles.copy}>Alert after {new Date(arrival.alert_after).toLocaleString()} · {arrival.phone}</Text>
               <Text style={styles.status}>{statusLabels[arrival.status]}</Text>
               {arrival.status === 'scheduled' && (
                 <>
+                  {arrival.latitude !== null && arrival.longitude !== null && <AppButton title="Enable destination reminder" variant="ghost" disabled={busy} onPress={() => Alert.alert(
+                    'Monitor this destination?',
+                    'Location is used to notify you when you enter a 150 m area near this destination. Confirm arrival online to stop the server alert. Background reminders need a native build and may be delayed by your phone. Enabling replaces any previous monitored destination.',
+                    [{ text: 'Cancel', style: 'cancel' }, { text: 'Enable', onPress: () => run(async () => {
+                      const owner = useAuthStore.getState().user?.id;
+                      if (!owner || arrival.latitude === null || arrival.longitude === null) return '';
+                      await startJourneyGeofence({ id: arrival.id, owner, deadline: Date.parse(arrival.deadline), latitude: arrival.latitude, longitude: arrival.longitude });
+                      return 'Destination reminder enabled. Confirm arrival in the app when prompted.';
+                    }) }],
+                  )} />}
+                  {arrival.latitude !== null && arrival.longitude !== null && <AppButton title="Stop destination reminder" variant="ghost" disabled={busy} onPress={() => run(async () => {
+                    await stopJourneyGeofence(arrival.id);
+                    return 'Destination reminder stopped. Your server arrival alert remains scheduled.';
+                  })} />}
                   <AppButton title="I’ve arrived" disabled={busy} onPress={() => update(arrival.id, 'arrive')} />
                   <AppButton title="Extend by 30 minutes" variant="ghost" disabled={busy} onPress={() => extend(arrival)} />
                   <AppButton title="Cancel arrival alert" variant="ghost" disabled={busy} onPress={() => {
@@ -188,10 +229,11 @@ export default function ItineraryAlerts() {
           ))}
           {data?.sms_configured && (
             <Card style={styles.card}>
-              <Text accessibilityRole="header" style={styles.heading}>Add itinerary stop</Text>
+              <Text accessibilityRole="header" style={styles.heading}>Start a cab journey or add a stop</Text>
               <Text style={styles.copy}>Enter the time using this phone’s current time zone.</Text>
               {[
                 { label: 'Expected stop', placeholder: 'e.g. restaurant name and city', value: stop, change: setStop, max: 80 },
+                { label: 'Cab number or driver details (optional)', placeholder: 'e.g. plate number and driver name', value: cab, change: setCab, max: 80 },
                 { label: 'Arrival date', placeholder: 'YYYY-MM-DD', value: date, change: setDate, max: 10 },
                 { label: 'Arrival time', placeholder: 'HH:MM, 24-hour time', value: time, change: setTime, max: 5 },
               ].map(field => (
@@ -200,8 +242,20 @@ export default function ItineraryAlerts() {
                   <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={Theme.colors.subtleText} value={field.value} onChangeText={field.change} maxLength={field.max} style={styles.input} />
                 </View>
               ))}
+              <Collapsible title="Destination reminder (optional)">
+                <View style={styles.card}>
+                  <Text style={styles.copy}>Paste the destination’s coordinates from a map pin. Enable monitoring on the saved journey to be notified when you enter a 150 m area.</Text>
+                  <TextInput accessibilityLabel="Destination latitude" placeholder="Latitude" value={latitude} onChangeText={setLatitude} maxLength={20} style={styles.input} />
+                  <TextInput accessibilityLabel="Destination longitude" placeholder="Longitude" value={longitude} onChangeText={setLongitude} maxLength={20} style={styles.input} />
+                </View>
+              </Collapsible>
               <Text style={styles.status}>Trusted contact</Text>
-              {contacts.map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === contactId ? 'primary' : 'ghost'} onPress={() => setContactId(item.id)} />)}
+              {contacts.map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === contactId ? 'primary' : 'ghost'} onPress={() => { setContactId(item.id); if (backupContactId === item.id) setBackupContactId(''); }} />)}
+              {data.acknowledgement_enabled && <>
+                <Text style={styles.status}>Backup contact (optional)</Text>
+                <AppButton title="No backup contact" variant={backupContactId ? 'ghost' : 'primary'} onPress={() => setBackupContactId('')} />
+                {contacts.filter(item => item.id !== contactId).map(item => <AppButton key={item.id} title={item.name} variant={item.id === backupContactId ? 'primary' : 'ghost'} onPress={() => setBackupContactId(item.id)} />)}
+              </>}
               <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
               <AppButton title="Review and schedule alert" loading={busy} onPress={schedule} />
             </Card>

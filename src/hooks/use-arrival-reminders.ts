@@ -56,7 +56,7 @@ export function useArrivalReminders() {
           await Notifications.scheduleNotificationAsync({
             identifier,
             content: {
-              title: reminderTime < deadline ? 'Arrival check-in due soon' : 'Confirm your arrival',
+              title: reminderTime < deadline ? 'Arrival check-in due soon' : 'Are you okay?',
               body: 'Open AroVate to confirm arrival or extend your time before the missed-arrival alert.',
               data: { route: '/screens/ItineraryAlerts' },
             },

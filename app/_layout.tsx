@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCheckInNotifications } from '../src/hooks/use-checkin-notifications';
 import { useSOSSync } from '../src/hooks/use-sos-sync';
 import { useArrivalReminders } from '../src/hooks/use-arrival-reminders';
+import { useJourneyGeofence } from '../src/hooks/use-journey-geofence';
 import { Theme } from '../constants/theme';
 
 export default function RootLayout() {
@@ -16,6 +17,7 @@ export default function RootLayout() {
 
   useCheckInNotifications(fontsLoaded || !!fontError);
   useSOSSync();
+  useJourneyGeofence();
   useArrivalReminders();
 
   if (!fontsLoaded && !fontError) {
@@ -28,6 +30,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerStyle: { backgroundColor: Theme.colors.background }, headerTintColor: Theme.colors.text, headerBackButtonDisplayMode: 'minimal' }}>
         <Stack.Screen name="screens/ItineraryAlerts" options={{ title: 'Arrival alerts' }} />
         <Stack.Screen name="screens/UserProfile" options={{ title: 'Personal details' }} />
+        <Stack.Screen name="screens/Practice" options={{ title: 'Practice' }} />
         <Stack.Screen name="screens/Privacy" options={{ title: 'Privacy and help' }} />
         <Stack.Screen name="screens/Settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="screens/Account" options={{ title: 'Account & backup' }} />
