@@ -3,6 +3,9 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
+    "dev": "node ./scripts/run-local-app.js",
+    "backend:check": "python3 backend/manage.py check",
+    "backend:start": "python3 backend/manage.py run",
     "start": "node ./scripts/run-expo-start.js",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",

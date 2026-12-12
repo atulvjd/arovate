@@ -10,7 +10,11 @@ python3 backend/manage.py run
 
 The launcher reads `backend/.env` as literal `KEY=value` entries, optionally surrounded by matching quotes. It never executes shell commands or expands variables. Already exported environment variables take precedence. Relative database paths resolve from the repository root. Configuration checks never print secret values, contact numbers or account IDs, and do not send messages. Partial or malformed provider configuration prevents launch. Completely absent providers remain optional for local account, backup, report and SOS-record features.
 
-The default API listens on `127.0.0.1:8001`. For a phone connected to the computer's hotspot network:
+The default API listens on `127.0.0.1:8001`.
+
+The simplest full-app command is `npm run dev` from the repository root. It starts the API and Expo together, checks API health first, and passes the selected LAN address to the mobile app. If address detection is ambiguous, use `AROVATE_LOCAL_HOST=YOUR_COMPUTER_LAN_IP npm run dev`. Ctrl+C stops both processes. No SMS/email credentials are needed for core account and storage operations. `/api/capabilities` exposes configuration booleans so the app can explain unavailable integrations without revealing configuration values.
+
+To run only the API with access from a phone on the computer's hotspot network:
 
 ```sh
 python3 backend/manage.py run --host 0.0.0.0

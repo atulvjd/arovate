@@ -26,6 +26,12 @@ SOS records do not dispatch responders or send automatic messages. Check-in remi
 
 The app's offline features require no backend. No Google Maps key is needed on iPhone.
 
+### Start the app and backend together
+
+After backend setup below, run `npm run dev`. It starts the API, waits for database health, then starts Expo with the computer's LAN/hotspot address supplied directly to the app. No mobile `.env` editing is needed for this command. Keep the terminal open; Ctrl+C stops both processes. Accounts, backups, private reports and SOS records work without SMS/email credentials. Account & backup shows provider availability; automatic arrival SMS remains unavailable until configured.
+
+If multiple network adapters are active, choose the address connected to your phone: `AROVATE_LOCAL_HOST=YOUR_COMPUTER_LAN_IP npm run dev`. Set `AROVATE_LOCAL_PORT` to use a different API port. Both devices must be able to reach that address; Expo tunnel mode does not expose the local API. This is a development launcher, not hosting or a signed iPhone build.
+
 ## Optional local backend
 
 Use Python 3.12 or newer. From the project root:
