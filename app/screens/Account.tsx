@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import Card from '../../components/ui/Card';
@@ -11,6 +11,7 @@ import { CloudBackup, parseBackup, snapshot } from '../../src/lib/backup';
 
 type SOSEvent = { id: string; timestamp: string; status: 'active' | 'resolved'; resolved_at?: string | null };
 type SOSHistory = { events: SOSEvent[]; next_offset: number | null };
+type Services = { email: boolean; arrival_sms: boolean };
 
 export default function AccountScreen() {
   const { token, user, authenticate, signOut, clearSession } = useAuthStore();
@@ -26,6 +27,21 @@ export default function AccountScreen() {
   const [message, setMessage] = useState('');
   const [events, setEvents] = useState<SOSEvent[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [services, setServices] = useState<Services | null>(null);
+  const [serviceError, setServiceError] = useState(false);
+  const [serviceAttempt, setServiceAttempt] = useState(0);
+  const [checkingServices, setCheckingServices] = useState(!!API_URL);
+  useEffect(() => {
+    if (!API_URL) return;
+    let active = true;
+    void apiRequest<Services>('/api/capabilities').then(result => {
+      if (active) setServices(result);
+    }).catch(() => {
+      if (active) { setServices(null); setServiceError(true); }
+    }).finally(() => { if (active) setCheckingServices(false); });
+    return () => { active = false; };
+  }, [serviceAttempt]);
+  const emailUnavailable = services?.email === false;
   const run = async (work: () => Promise<void>) => {
     if (actionInProgress.current) return;
     if (token && useAuthStore.getState().token !== token) return;
@@ -92,6 +108,12 @@ export default function AccountScreen() {
     <Text style={styles.title}>Account & backup</Text>
     <Text style={styles.description}>The app works without an account. Sign in to submit reports and manually back up your data. Signing into another account does not upload or replace this device’s data.</Text>
     {!API_URL && <Card><Text style={styles.description}>Account services are unavailable in this build. You can keep using the app and saving your information on this device.</Text></Card>}
+    {!!API_URL && <Card style={styles.card}>
+      <Text style={styles.subtitle}>Account services</Text>
+      <Text style={styles.description}>{checkingServices ? 'Checking connection…' : serviceError ? 'Could not reach account services. Your saved device data remains available.' : services ? 'Connected. Accounts, backups, private reports and SOS records are available.' : 'Service status has not been checked.'}</Text>
+      {services && !checkingServices && <Text style={styles.description}>{services.email ? 'Email is configured; delivery depends on the provider.' : 'Email verification and password recovery will be available when email is configured.'}{'\n'}{services.arrival_sms ? 'Arrival SMS is configured; delivery depends on the provider.' : 'Automatic arrival SMS is awaiting provider configuration. Saved device check-in reminders remain available.'}</Text>}
+      <AppButton title="Refresh service status" variant="ghost" disabled={checkingServices} onPress={() => { setCheckingServices(true); setServiceError(false); setServiceAttempt(value => value + 1); }} />
+    </Card>}
     {user ? <>
       <Card style={styles.card}>
         <Text style={styles.subtitle}>Email verification</Text>
@@ -100,7 +122,7 @@ export default function AccountScreen() {
           const result = await apiRequest<{ verified: boolean }>('/api/auth/email-status', { token });
           setVerified(result.verified);
         })} />
-        <AppButton title="Email verification code" disabled={busy} variant="ghost" onPress={() => run(async () => {
+        <AppButton title="Email verification code" disabled={busy || emailUnavailable} variant="ghost" onPress={() => run(async () => {
           const result = await apiRequest<{ message: string }>('/api/auth/request-verification', { method: 'POST', token });
           setMessage(result.message);
         })} />
@@ -137,7 +159,7 @@ export default function AccountScreen() {
       <TextInput style={styles.input} placeholder="Email" placeholderTextColor={Theme.colors.subtleText} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" value={email} onChangeText={setEmail} />
       <TextInput style={styles.input} placeholder="Password (10 or more characters)" placeholderTextColor={Theme.colors.subtleText} secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType={register ? 'newPassword' : 'password'} value={password} onChangeText={setPassword} />
       {recovery ? <>
-        <AppButton title="Email reset code" disabled={busy || !API_URL || !email.trim()} variant="ghost" onPress={() => run(async () => {
+        <AppButton title="Email reset code" disabled={busy || emailUnavailable || !API_URL || !email.trim()} variant="ghost" onPress={() => run(async () => {
           const result = await apiRequest<{ message: string }>('/api/auth/request-reset', { method: 'POST', body: { email: email.trim() } });
           setMessage(result.message);
         })} />
@@ -150,7 +172,7 @@ export default function AccountScreen() {
       </> : <>
         <AppButton title={register ? 'Create account' : 'Sign in'} loading={busy} disabled={!API_URL || !email.trim() || password.length < 10} onPress={login} />
         <AppButton title={register ? 'Already have an account? Sign in' : 'Create an account'} variant="ghost" disabled={busy} onPress={() => { setRegister(!register); setMessage(''); }} />
-        <AppButton title="Forgot password?" variant="ghost" disabled={busy} onPress={() => { setRecovery(true); setCode(''); setPassword(''); setMessage(''); }} />
+        <AppButton title="Forgot password?" variant="ghost" disabled={busy || emailUnavailable} onPress={() => { setRecovery(true); setCode(''); setPassword(''); setMessage(''); }} />
       </>}
     </Card>}
     {!!message && <Text accessibilityLiveRegion="polite" style={styles.description}>{message}</Text>}

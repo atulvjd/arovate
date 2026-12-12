@@ -30,6 +30,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return {'Authorization': 'Bearer ' + response.json()['token']}
 
+    def test_service_capabilities_expose_availability_without_secrets(self):
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': '', 'TWILIO_AUTH_TOKEN': '', 'TWILIO_FROM_NUMBER': '',
+            'AROVATE_SMTP_HOST': '', 'AROVATE_MAIL_FROM': '', 'AROVATE_PUBLIC_ORIGIN': '',
+        }):
+            response = self.client.get('/api/capabilities')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertTrue(response.json()['accounts'])
+            self.assertFalse(response.json()['email'])
+            self.assertFalse(response.json()['arrival_sms'])
+            self.assertFalse(response.json()['emergency_dispatch'])
+        with patch.dict('os.environ', {
+            'TWILIO_ACCOUNT_SID': 'AC' + '1' * 32, 'TWILIO_AUTH_TOKEN': 'private-provider-secret',
+            'TWILIO_FROM_NUMBER': '+15551234567', 'AROVATE_SMTP_HOST': 'smtp.example.com',
+            'AROVATE_MAIL_FROM': 'private-sender@example.com', 'AROVATE_PUBLIC_ORIGIN': 'https://example.com',
+        }):
+            response = self.client.get('/api/capabilities')
+            self.assertTrue(response.json()['email'])
+            self.assertTrue(response.json()['arrival_sms'])
+            self.assertTrue(response.json()['contact_acknowledgement'])
+            self.assertTrue(all(isinstance(value, bool) for value in response.json().values()))
+            self.assertNotIn('private-provider-secret', response.text)
+            self.assertNotIn('private-sender@example.com', response.text)
+
     def test_missed_arrival_sends_once_and_completed_stops_do_not_alert(self):
         with server.database() as db:
             owner = db.execute("SELECT id FROM users WHERE email = ?", ('first@example.com',)).fetchone()[0]

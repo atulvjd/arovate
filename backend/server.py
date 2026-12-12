@@ -395,6 +395,21 @@ def health():
     return {"status": "healthy", "service": "AroVate API", "emergency_dispatch": False, "automatic_sms": False}
 
 
+@app.get("/api/capabilities")
+def capabilities():
+    # Configuration availability only: never imply that provider delivery was verified.
+    if __package__:
+        from .arrival_alerts import sms_config, public_origin
+    else:
+        from arrival_alerts import sms_config, public_origin
+    return {
+        "accounts": True, "backups": True, "private_reports": True, "sos_records": True,
+        "email": bool(os.getenv('AROVATE_SMTP_HOST') and os.getenv('AROVATE_MAIL_FROM')),
+        "arrival_sms": bool(sms_config()), "contact_acknowledgement": bool(public_origin()),
+        "emergency_dispatch": False,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8001)
