@@ -31,12 +31,12 @@ The app's offline features require no backend. No Google Maps key is needed on i
 Use Python 3.12 or newer. From the project root:
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
-.venv/bin/uvicorn backend.server:app --host 0.0.0.0 --port 8001
+python3.12 backend/manage.py setup
+python3 backend/manage.py check
+python3 backend/manage.py run --host 0.0.0.0
 ```
 
-Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to `http://YOUR_COMPUTER_LAN_IP:8001`, then restart Expo. `localhost` on the phone refers to the phone itself. Configure server variables from `backend/.env.example` in the server environment; the server does not automatically load that file. SQLite data defaults to `backend/data/arovate.sqlite3`.
+Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL` to `http://YOUR_COMPUTER_LAN_IP:8001`, then restart Expo. `localhost` on the phone refers to the phone itself. Setup creates `backend/.env` if absent; the management launcher loads it automatically without replacing exported environment variables. SQLite data defaults to `backend/data/arovate.sqlite3`. See [backend operations](backend/OPERATIONS.md) for provider readiness, backups and restore instructions. Direct Uvicorn launches still require exported server variables.
 
 Open Account & backup to register or sign in. Load cloud status before uploading or restoring. Backups upload profile and medical details only after the user confirms. Report submissions remain private and pending; there is no moderation service or public community feed yet.
 
@@ -107,8 +107,8 @@ Use a new filename each time and store snapshots in private, encrypted backup st
 ```sh
 npx tsc --noEmit
 npx eslint app src components --max-warnings 0
-pip install -r backend/requirements-dev.txt
-python -m unittest backend.test_server -v
+python3.12 backend/manage.py setup --dev
+backend/.venv/bin/python -m unittest backend.test_server -v
 npx expo export --platform ios
 ```
 

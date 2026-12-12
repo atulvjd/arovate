@@ -46,6 +46,7 @@ app-example
 .env
 backend/data/
 .venv/
+backend/.venv/
 __pycache__/
 *.pyc
 
