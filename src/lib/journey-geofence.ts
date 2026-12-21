@@ -15,29 +15,51 @@ type JourneyRegion = {
   notified: boolean;
 };
 
+function parseJourney(raw: string | null): JourneyRegion | null {
+  try {
+    const value = JSON.parse(raw ?? 'null');
+    return value && typeof value.id === 'string' && value.id && typeof value.owner === 'string' && value.owner
+      && Number.isFinite(value.deadline) && Number.isFinite(value.latitude) && Math.abs(value.latitude) <= 90
+      && Number.isFinite(value.longitude) && Math.abs(value.longitude) <= 180 && typeof value.notified === 'boolean'
+      ? value : null;
+  } catch { return null; }
+}
+
+function sessionOwner(raw: string | null): string | undefined {
+  try { return JSON.parse(raw ?? 'null')?.state?.user?.id; } catch { return undefined; }
+}
+
+// Multiple entry events can arrive before a secure-storage write finishes.
+let backgroundWork: Promise<unknown> = Promise.resolve();
+
 TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(
   TASK,
-  async ({ data, error }) => {
-    if (error || !data || data.eventType !== Location.GeofencingEventType.Enter || Platform.OS === 'web') return;
-    const raw = await SecureStore.getItemAsync(KEY);
-    if (!raw) return;
-    const journey: JourneyRegion = JSON.parse(raw);
-    const session = await SecureStore.getItemAsync('arovate-session');
-    const account = session ? JSON.parse(session)?.state?.user?.id : null;
-    if (journey.owner !== account || Date.now() > journey.deadline + 600_000) {
-      await stopJourneyGeofence();
-      return;
-    }
-    if (journey.id !== data.region.identifier || journey.notified) return;
-    await SecureStore.setItemAsync(KEY, JSON.stringify({ ...journey, notified: true }));
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Near your destination?',
-        body: 'Open AroVate to confirm arrival. Your missed-arrival alert stays scheduled until you confirm online.',
-        data: { route: '/screens/ItineraryAlerts' },
-      },
-      trigger: null,
+  ({ data, error }) => {
+    const work = backgroundWork.then(async () => {
+      if (error || !data || data.eventType !== Location.GeofencingEventType.Enter || Platform.OS === 'web') return;
+      const raw = await SecureStore.getItemAsync(KEY);
+      if (!raw) return;
+      const journey = parseJourney(raw);
+      if (!journey) { await stopJourneyGeofence(); return; }
+      const session = await SecureStore.getItemAsync('arovate-session');
+      const account = sessionOwner(session);
+      if (journey.owner !== account || Date.now() > journey.deadline + 600_000) {
+        await stopJourneyGeofence(journey.id);
+        return;
+      }
+      if (journey.id !== data.region.identifier || journey.notified) return;
+      await SecureStore.setItemAsync(KEY, JSON.stringify({ ...journey, notified: true }));
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Near your destination?',
+          body: 'Open AroVate to confirm arrival. Your missed-arrival alert stays scheduled until you confirm online.',
+          data: { route: '/screens/ItineraryAlerts' },
+        },
+        trigger: null,
+      });
     });
+    backgroundWork = work.catch(() => {});
+    return work;
   },
 );
 
@@ -45,7 +67,8 @@ export async function stopJourneyGeofence(id?: string) {
   if (Platform.OS === 'web') return;
   if (id) {
     const raw = await SecureStore.getItemAsync(KEY);
-    if (!raw || JSON.parse(raw).id !== id) return;
+    const stored = parseJourney(raw);
+    if (stored && stored.id !== id) return;
   }
   // Remove authorization first so queued events cannot issue a reminder.
   await SecureStore.deleteItemAsync(KEY);
@@ -59,6 +82,9 @@ export async function startJourneyGeofence(journey: Omit<JourneyRegion, 'notifie
   if (!(await Location.requestForegroundPermissionsAsync()).granted) throw new Error('Location permission is required.');
   if (!(await Notifications.requestPermissionsAsync()).granted) throw new Error('Notification permission is required for destination reminders.');
   if (!(await Location.requestBackgroundPermissionsAsync()).granted) throw new Error('Allow background location in device Settings to receive destination reminders.');
+  if (sessionOwner(await SecureStore.getItemAsync('arovate-session')) !== journey.owner) {
+    throw new Error('Your account changed. Reopen the journey before enabling its reminder.');
+  }
   await SecureStore.setItemAsync(KEY, JSON.stringify({ ...journey, notified: false }));
   try {
     await Location.startGeofencingAsync(TASK, [{
@@ -75,7 +101,8 @@ export async function reconcileJourneyGeofence(owner?: string, activeJourneys?: 
   if (Platform.OS === 'web') return;
   const raw = await SecureStore.getItemAsync(KEY);
   if (!raw) return;
-  const journey: JourneyRegion = JSON.parse(raw);
+  const journey = parseJourney(raw);
+  if (!journey) { await stopJourneyGeofence(); return; }
   const active = activeJourneys?.find(item => item.id === journey.id);
   if (active) journey.deadline = Date.parse(active.deadline);
   if (journey.owner !== owner || Date.now() > journey.deadline + 600_000
