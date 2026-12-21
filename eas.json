@@ -3,11 +3,16 @@
     "appVersionSource": "local"
   },
   "build": {
+    "simulator": {
+      "distribution": "internal",
+      "ios": { "simulator": true }
+    },
     "preview": {
       "distribution": "internal"
     },
     "production": {
-      "distribution": "store"
+      "distribution": "store",
+      "autoIncrement": true
     }
   }
 }

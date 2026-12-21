@@ -32,12 +32,15 @@ Fill the existing placeholders in `backend/.env` when credentials become availab
 - `AROVATE_ARRIVAL_RECIPIENTS`: comma-separated `ACCOUNT_UUID:+COUNTRYCODEPHONENUMBER` pairs, for consenting primary and backup recipients. Get the account UUID from the authenticated registration/login response. The readiness check validates syntax, not account existence or recipient consent.
 - `AROVATE_PUBLIC_ORIGIN`: public HTTPS API origin for acknowledgement links, with no trailing path. This must reach this same API and database.
 - SMTP host, TLS port (default 465), sender, and optional username/password pair.
+- Optional `AROVATE_SUPPORT_EMAIL` for the operator's real support/privacy contact on the public help pages.
 
 ```sh
 python3 backend/manage.py check --require-providers
 ```
 
 This checks configuration only. It does not verify credentials with providers, sender permissions, endpoint reachability or delivery. No deployment is performed by these commands.
+
+The API includes `/privacy` and `/support` as public pages. They read bundled content from `backend/content/`, also used by the app's offline screens. No credentials are required to view them. Serve these routes with your future HTTPS API; no separate website build is needed. Keep the operator contact and provider/retention descriptions accurate for that deployment.
 
 Once configured, use disposable trip details and two consenting contacts to verify: primary SMS after the ten-minute arrival grace period; backup SMS ten minutes after the primary attempt when nobody acknowledges; acknowledgement suppressing an unclaimed backup; manual arrival/cancellation preventing an unclaimed alert; and provider-reported delivery in the app. Observe real wall-clock deadlines. Do not modify production deadlines or send test emergency calls. An acknowledgement is an intention to follow up, not proof of traveler safety.
 

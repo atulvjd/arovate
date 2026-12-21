@@ -6,17 +6,20 @@
     "dev": "node ./scripts/run-local-app.js",
     "backend:check": "python3 backend/manage.py check",
     "backend:start": "python3 backend/manage.py run",
+    "release:check": "node scripts/check-release.js",
+    "check:native-flows": "node scripts/check-native-flows.js",
+    "native:ios": "expo prebuild --platform ios --no-install",
+    "export:ios": "expo export --platform ios",
     "start": "node ./scripts/run-expo-start.js",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",
     "@expo/vector-icons": "^15.0.3",
-    "@google/generative-ai": "^0.24.1",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-navigation/bottom-tabs": "^7.8.4",
     "@react-navigation/elements": "^2.6.3",
@@ -44,17 +47,14 @@
     "expo-system-ui": "~58.0.7",
     "expo-task-manager": "~58.0.15",
     "expo-web-browser": "~58.1.0",
-    "google-webfonts-helper": "^0.0.1-security",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-maps": "1.29.11",
-    "react-native-progress": "^5.0.1",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
-    "react-native-svg": "^15.16.0",
     "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.0",
     "zustand": "^5.0.8"
@@ -65,6 +65,14 @@
     "eslint-config-expo": "~58.0.4",
     "sharp": "^0.35.6",
     "typescript": "~6.0.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.20"
+    }
   },
   "private": true
 }

@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import * as Progress from 'react-native-progress';
 import { Theme } from '@/constants/theme';
 import { SafetyMetric } from '@/src/lib/safety-data';
 
@@ -39,14 +38,11 @@ const MetricCard: React.FC<Props> = ({ metric }) => {
         </View>
       </View>
       <Text style={styles.detail}>{metric.detail}</Text>
-      <View style={styles.progress}><Progress.Bar
-        progress={progress}
-        color={progressColor}
-        unfilledColor="rgba(15,23,42,0.08)"
-        borderWidth={0}
-        height={8}
-        width={null}
-      /></View>
+      <View accessibilityRole="progressbar" accessibilityLabel={metric.label}
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
+        style={styles.progress}>
+        <View style={{ height: '100%', width: `${progress * 100}%`, backgroundColor: progressColor }} />
+      </View>
       <Text style={styles.trend}>{metric.trendLabel}</Text>
     </View>
   );
@@ -123,6 +119,10 @@ const styles = StyleSheet.create({
   },
   progress: {
     marginBottom: Theme.spacing.xs,
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(15,23,42,0.08)',
   },
   trend: {
     fontFamily: Theme.font.family.sans,

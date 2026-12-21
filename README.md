@@ -1,5 +1,7 @@
 # AroVate for iPhone
 
+See [release handoff](RELEASE.md) for native build commands, privacy declarations, verification evidence and the remaining device/signing steps.
+
 A tourist safety companion built with Expo and React Native. The mobile app works locally without service accounts. The separate `frontend/` directory is an older web prototype and is not the primary app.
 
 ## Implemented
@@ -72,7 +74,7 @@ Account & backup supports email verification and password reset using a single-u
 
 Arrival alerts retain the SMS provider message ID and poll its authenticated status. The app displays provider-reported delivery or failure. Requests whose acceptance cannot be determined remain unconfirmed. Reminders can be enabled on the arrival screen and sync while the app is open. They fire five minutes before arrival when possible, or at the deadline for stops scheduled closer to arrival, and open the arrival screen when tapped.
 
-Privacy and help is available in Settings. Preview and store build profiles are in `eas.json`. Signed builds require the app owner's Expo and Apple accounts. Support contact details and a public privacy URL still need to be supplied before store submission.
+Privacy and help is available offline in Settings and Help. The API serves matching `/privacy` and `/support` pages, which the app uses unless public URL overrides are set. Simulator, preview and store build profiles are in `eas.json`. Signed builds require the app owner's Expo and Apple accounts. Public hosting and the operator's real support contact still need to be supplied before store submission.
 
 ### Sensitive cloud records
 
@@ -142,4 +144,4 @@ Run `npm start -- --lan` with your computer and iPhone on the same Wi-Fi network
 
 Physical iPhone testing is still required for permissions, notification delivery and taps, interrupted recording, alarm volume, Messages, calling, and Maps. Do not make real emergency calls during testing. This environment has no iOS simulator, and browser automation could not inspect the preview URL.
 
-Public release also requires hosting with HTTPS, database backups and access controls, configured and verified email delivery, a public privacy page and support contact, review of remaining upstream dependency advisories, and an Apple signing/distribution account. Automated SMS and responder dispatch require actual provider integrations. The legacy web prototype remains separate and incomplete.
+Public release also requires hosting with HTTPS, operational database backups and access controls, configured and verified message delivery, public privacy/support URLs with the operator's contact, an Apple signing/distribution account and physical-device acceptance. Dependency cleanup passed npm and backend audits at review time; repeat the review before release. Arrival SMS uses the implemented provider integration once configured. Responder dispatch requires a separate real partner integration. The legacy web prototype remains separate and incomplete.
