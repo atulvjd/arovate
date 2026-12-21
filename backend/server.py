@@ -29,10 +29,12 @@ if __package__:
     from .private_records import load_cipher, seal, unseal, migrate
     from .account_recovery import init_recovery, router_for as recovery_router
     from .arrival_alerts import init_arrivals, router_for, run_arrivals
+    from .public_pages import router as public_pages_router
 else:
     from private_records import load_cipher, seal, unseal, migrate
     from account_recovery import init_recovery, router_for as recovery_router
     from arrival_alerts import init_arrivals, router_for, run_arrivals
+    from public_pages import router as public_pages_router
 
 DB_PATH = os.environ.get("AROVATE_DB_PATH", str(Path(__file__).with_name("data") / "arovate.sqlite3"))
 SESSION_SECONDS = 60 * 60 * 24 * 7
@@ -92,6 +94,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="AroVate API", version="2.0.0", lifespan=lifespan)
+app.include_router(public_pages_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.environ.get("AROVATE_CORS_ORIGINS", "http://localhost:8081,http://localhost:3000").split(",") if origin.strip()],

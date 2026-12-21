@@ -87,6 +87,9 @@ def check(require_providers=False):
     except ValueError:
         errors.append('SMTP port must be between 1 and 65535.')
     key = os.getenv('AROVATE_DATA_KEY')
+    support = os.getenv('AROVATE_SUPPORT_EMAIL', '').strip()
+    if support and not re.fullmatch(r'[A-Za-z0-9._+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}', support):
+        errors.append('Support email must be a valid contact address, or left empty.')
     if key:
         try:
             Fernet(key.encode())

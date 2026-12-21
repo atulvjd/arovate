@@ -6,7 +6,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 arovate \
     && install -d -o arovate -g arovate -m 0700 /data
-COPY server.py backup_db.py arrival_alerts.py account_recovery.py private_records.py retention.py ./
+COPY server.py backup_db.py arrival_alerts.py account_recovery.py private_records.py retention.py public_pages.py ./
+COPY content/ ./content/
 USER arovate
 EXPOSE 8001
 VOLUME ["/data"]

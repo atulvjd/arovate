@@ -32,6 +32,7 @@ export default function RootLayout() {
         <Stack.Screen name="screens/UserProfile" options={{ title: 'Personal details' }} />
         <Stack.Screen name="screens/Practice" options={{ title: 'Practice' }} />
         <Stack.Screen name="screens/Privacy" options={{ title: 'Privacy and help' }} />
+        <Stack.Screen name="screens/Support" options={{ title: 'App support' }} />
         <Stack.Screen name="screens/Settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="screens/Account" options={{ title: 'Account & backup' }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />

@@ -7,3 +7,6 @@
 !account_recovery.py
 !private_records.py
 !retention.py
+!public_pages.py
+!content/
+!content/**

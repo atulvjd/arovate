@@ -26,7 +26,9 @@ export default function HelpScreen() {
       <Card style={styles.menu}>
         <ActionRow title="Practice a journey alert" icon="play-circle-outline" onPress={() => router.push('/screens/Practice')} />
         <ActionRow title="Set your emergency number" icon="call-outline" onPress={() => router.push('/screens/Settings')} />
-        <ActionRow title="iPhone Emergency SOS guide" detail={Platform.OS === 'ios' ? 'On the passcode screen, tap Emergency to dial the local number' : undefined} icon="open-outline" last onPress={() => open(() => Linking.openURL(IPHONE_SOS_GUIDE))} />
+        <ActionRow title="iPhone Emergency SOS guide" detail={Platform.OS === 'ios' ? 'On the passcode screen, tap Emergency to dial the local number' : undefined} icon="open-outline" onPress={() => open(() => Linking.openURL(IPHONE_SOS_GUIDE))} />
+        <ActionRow title="App support and troubleshooting" icon="help-circle-outline" onPress={() => router.push('/screens/Support')} />
+        <ActionRow title="Privacy and your data" icon="lock-closed-outline" last onPress={() => router.push('/screens/Privacy')} />
       </Card>
     </Screen>
   );

@@ -11,6 +11,21 @@ from backend import account_recovery, arrival_alerts, private_records, server
 
 
 class ApiTests(unittest.TestCase):
+    def test_public_help_pages_need_no_account_and_escape_operator_contact(self):
+        with patch.dict('os.environ', {'AROVATE_SUPPORT_EMAIL': 'support@example.com'}):
+            for path, heading in [('/privacy', 'Privacy and your data'), ('/support', 'AroVate support')]:
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(heading, response.text)
+                self.assertIn('mailto:support@example.com', response.text)
+                self.assertIn("frame-ancestors 'none'", response.headers['content-security-policy'])
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+                self.assertNotIn('TWILIO_AUTH_TOKEN', response.text)
+        with patch.dict('os.environ', {'AROVATE_SUPPORT_EMAIL': '<script>alert(1)</script>'}):
+            response = self.client.get('/support')
+            self.assertNotIn('<script>', response.text)
+            self.assertNotIn('mailto:', response.text)
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.previous_path = server.DB_PATH
