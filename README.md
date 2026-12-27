@@ -1,6 +1,8 @@
 # AroVate for iPhone
 
-See [release handoff](RELEASE.md) for native build commands, privacy declarations, verification evidence and the remaining device/signing steps.
+**1.1 controlled pilot candidate. Pilot entry is on hold.** See the [engineering report](docs/v1.1/RELEASE_REPORT.md), [test evidence](docs/v1.1/TEST_REPORT.md), [deployment and migration](docs/v1.1/DEPLOYMENT.md), [operations](docs/v1.1/OPERATIONS_RUNBOOK.md) and [consent and exercise plan](docs/v1.1/PILOT_CHECKLIST.md). RELEASE.md is historical v1.0 documentation.
+
+Use Node 22+ and Python 3.12+. For local setup run npm ci, python3.12 backend/manage.py setup --dev and npm run dev. Use invented details on local HTTP. Provider transports default to disabled. Development and test can explicitly select AROVATE_EMAIL_MODE=memory with no external mail. Hosted registration requires AROVATE_PILOT_EMAILS. Only staging or production can enable AROVATE_SMS_MODE=twilio and AROVATE_EMAIL_MODE=smtp. Read backend/.env.example before configuring any services. Preserve existing local .env copies outside Git before switching from older branches.
 
 A tourist safety companion built with Expo and React Native. The mobile app works locally without service accounts. The separate `frontend/` directory is an older web prototype and is not the primary app.
 
@@ -78,7 +80,7 @@ Privacy and help is available offline in Settings and Help. The API serves match
 
 ### Sensitive cloud records
 
-Backups and private report payloads are encrypted with Fernet. Existing plaintext payloads migrate at API initialization in a database transaction. The record owner and record ID are authenticated with the payload to prevent swapping records between accounts. Other server fields, including arrival contact details and SOS events, remain readable in the database.
+Backups and private report payloads are encrypted with Fernet. Existing plaintext payloads migrate at API initialization in a database transaction. The record owner and record ID are authenticated with the payload to prevent swapping records between accounts. Journey and SOS payloads also migrate to encrypted storage. Emails, deadlines and operational metadata remain readable.
 
 Set `AROVATE_DATA_KEY` to a Fernet key from your secret manager. Without it the API creates a private `DATABASE_PATH.key` file alongside the database. Keep that key separately from database snapshots and preserve it for restores. A missing or incorrect key prevents reading encrypted records. Old snapshots and SQLite file remnants may retain earlier plaintext data, so existing storage also needs a retention and sanitization policy.
 
@@ -116,7 +118,7 @@ Use a new filename each time and store snapshots in private, encrypted backup st
 npx tsc --noEmit
 npx eslint app src components --max-warnings 0
 python3.12 backend/manage.py setup --dev
-backend/.venv/bin/python -m unittest backend.test_server -v
+backend/.venv/bin/python -m unittest discover -s backend -v
 npx expo export --platform ios
 ```
 

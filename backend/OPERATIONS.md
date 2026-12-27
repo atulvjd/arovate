@@ -1,3 +1,5 @@
+For v1.1 hosted operation use the [pilot runbook](../docs/v1.1/OPERATIONS_RUNBOOK.md) and [deployment instructions](../docs/v1.1/DEPLOYMENT.md). Local modes disable live messaging. The legacy backup command creates a raw SQLite snapshot. Use backup_service for encrypted archives.
+
 # Backend operations
 
 Run these commands from the repository root. Setup uses Python 3.12 or newer and installs pinned dependencies into `backend/.venv`, without changing the root virtual environment. It creates a private `backend/.env` only if none exists.
@@ -54,13 +56,13 @@ Use an existing private destination directory and a new filename. The command cr
 
 For a restore rehearsal, copy the snapshot and matching key to a separate private directory. Set `AROVATE_DB_PATH` to the restored copy (and `AROVATE_DATA_KEY` if originally used). **Export all SMS and SMTP settings as empty strings in that isolated process** so the launcher's `.env` defaults cannot enable real messages. Start on a different port, verify health and account-owned records, then stop it. Do not replace the live database while its process is running.
 
-Retention is explicit: `python -m backend.retention DATABASE_PATH --days 90` previews eligible records; add `--apply` only after review. No automatic deletion or scheduled backup jobs are installed.
+Retention is explicit: `python -m backend.retention DATABASE_PATH --days 90` previews eligible records; add `--apply` only after review. Scheduled archives run when AROVATE_BACKUP_DIR and independent keys are configured.
 
 ## Development checks
 
 ```sh
 python3.12 backend/manage.py setup --dev
-backend/.venv/bin/python -m unittest backend.test_server -v
+backend/.venv/bin/python -m unittest discover -s backend -v
 curl --fail http://127.0.0.1:8001/api/health
 ```
 
