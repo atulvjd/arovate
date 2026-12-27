@@ -1,0 +1,42 @@
+# Review cost, region, residency, disk ownership and ingress logging before creation.
+services:
+  - type: web
+    name: arovate-staging
+    runtime: docker
+    plan: starter
+    numInstances: 1
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/ready
+    disk:
+      name: arovate-staging-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: AROVATE_ENV
+        value: staging
+      - key: AROVATE_DB_PATH
+        value: /data/arovate.sqlite3
+      - key: AROVATE_BACKUP_DIR
+        value: /data/archives
+      - key: AROVATE_BACKUP_INTERVAL_SECONDS
+        value: '86400'
+      - key: AROVATE_BACKUP_KEEP
+        value: '7'
+      - key: AROVATE_SMS_MODE
+        value: disabled
+      - key: AROVATE_EMAIL_MODE
+        value: disabled
+      - key: AROVATE_PUBLIC_ORIGIN
+        sync: false
+      - key: AROVATE_CORS_ORIGINS
+        sync: false
+      - key: AROVATE_DATA_KEY
+        sync: false
+      - key: AROVATE_BACKUP_KEY
+        sync: false
+      - key: AROVATE_SUPPORT_EMAIL
+        sync: false
+      - key: AROVATE_PILOT_EMAILS
+        sync: false
