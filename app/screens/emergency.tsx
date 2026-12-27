@@ -192,11 +192,11 @@ ${locationMapLink(location)}`;
           {sosActive ? 'Local SOS is active' : 'Local SOS'}
         </Text>
       </View>
-      <Text style={styles.description}>Call or send a message to reach someone. AroVate does not dispatch responders.</Text>
+      <Text style={styles.description}>Local SOS, alarm and recording do not notify anyone. Confirm the call or send a message yourself. AroVate does not dispatch responders.</Text>
       {sosActive && sosStartTime && <Text style={styles.description}>Started {new Date(sosStartTime).toLocaleString()}</Text>}
       {sosActive && sosOwnerId && sosOwnerId === accountId && (
         <Text accessibilityLiveRegion="polite" style={styles.description}>
-          {cloudPending ? 'Account sync pending. It will retry while the app is open.' : 'Activity saved to your account.'}
+          {cloudPending ? 'Account sync pending. It will retry while the app is open.' : 'SOS record saved to your account. No message was sent by this sync.'}
         </Text>
       )}
       {sosActive ? (

@@ -30,25 +30,30 @@ function sessionOwner(raw: string | null): string | undefined {
 }
 
 // Multiple entry events can arrive before a secure-storage write finishes.
-let backgroundWork: Promise<unknown> = Promise.resolve();
+let backgroundWork: Promise<void> = Promise.resolve();
+
+function serialize(work: () => Promise<void>) {
+  const task = backgroundWork.then(work);
+  backgroundWork = task.catch(() => {});
+  return task;
+}
 
 TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(
   TASK,
   ({ data, error }) => {
-    const work = backgroundWork.then(async () => {
+    return serialize(async () => {
       if (error || !data || data.eventType !== Location.GeofencingEventType.Enter || Platform.OS === 'web') return;
       const raw = await SecureStore.getItemAsync(KEY);
       if (!raw) return;
       const journey = parseJourney(raw);
-      if (!journey) { await stopJourneyGeofence(); return; }
+      if (!journey) { await clearRegion(); return; }
       const session = await SecureStore.getItemAsync('arovate-session');
       const account = sessionOwner(session);
       if (journey.owner !== account || Date.now() > journey.deadline + 600_000) {
-        await stopJourneyGeofence(journey.id);
+        await clearRegion(journey.id);
         return;
       }
       if (journey.id !== data.region.identifier || journey.notified) return;
-      await SecureStore.setItemAsync(KEY, JSON.stringify({ ...journey, notified: true }));
       await Notifications.scheduleNotificationAsync({
         content: {
           title: 'Near your destination?',
@@ -57,13 +62,16 @@ TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Locati
         },
         trigger: null,
       });
+      await SecureStore.setItemAsync(KEY, JSON.stringify({ ...journey, notified: true }));
     });
-    backgroundWork = work.catch(() => {});
-    return work;
   },
 );
 
-export async function stopJourneyGeofence(id?: string) {
+export function stopJourneyGeofence(id?: string) {
+  return serialize(() => clearRegion(id));
+}
+
+async function clearRegion(id?: string) {
   if (Platform.OS === 'web') return;
   if (id) {
     const raw = await SecureStore.getItemAsync(KEY);
@@ -82,6 +90,10 @@ export async function startJourneyGeofence(journey: Omit<JourneyRegion, 'notifie
   if (!(await Location.requestForegroundPermissionsAsync()).granted) throw new Error('Location permission is required.');
   if (!(await Notifications.requestPermissionsAsync()).granted) throw new Error('Notification permission is required for destination reminders.');
   if (!(await Location.requestBackgroundPermissionsAsync()).granted) throw new Error('Allow background location in device Settings to receive destination reminders.');
+  return serialize(() => registerRegion(journey));
+}
+
+async function registerRegion(journey: Omit<JourneyRegion, 'notified'>) {
   if (sessionOwner(await SecureStore.getItemAsync('arovate-session')) !== journey.owner) {
     throw new Error('Your account changed. Reopen the journey before enabling its reminder.');
   }
@@ -97,17 +109,22 @@ export async function startJourneyGeofence(journey: Omit<JourneyRegion, 'notifie
   }
 }
 
-export async function reconcileJourneyGeofence(owner?: string, activeJourneys?: { id: string; deadline: string }[]) {
+type ActiveJourney = { id: string; deadline: string };
+export function reconcileJourneyGeofence(owner?: string, activeJourneys?: ActiveJourney[]) {
+  return serialize(() => reconcile(owner, activeJourneys));
+}
+
+async function reconcile(owner?: string, activeJourneys?: ActiveJourney[]) {
   if (Platform.OS === 'web') return;
   const raw = await SecureStore.getItemAsync(KEY);
   if (!raw) return;
   const journey = parseJourney(raw);
-  if (!journey) { await stopJourneyGeofence(); return; }
+  if (!journey) { await clearRegion(); return; }
   const active = activeJourneys?.find(item => item.id === journey.id);
   if (active) journey.deadline = Date.parse(active.deadline);
-  if (journey.owner !== owner || Date.now() > journey.deadline + 600_000
+  if (journey.owner !== owner || !Number.isFinite(journey.deadline) || Date.now() > journey.deadline + 600_000
     || (activeJourneys && !active)) {
-    await stopJourneyGeofence();
+    await clearRegion();
   } else if (active) {
     await SecureStore.setItemAsync(KEY, JSON.stringify(journey));
   }

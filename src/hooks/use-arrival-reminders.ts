@@ -1,10 +1,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { API_URL, apiRequest } from '../lib/api';
+import { reconcileJourneyGeofence } from '../lib/journey-geofence';
+import { type Arrival, validateArrival } from '../lib/journey-status';
+import { API_URL, apiRequest, ApiError } from '../lib/api';
 import { useAuthStore } from '../store/use-auth-store';
 
-type Arrival = { id: string; deadline: string; status: string };
+const subscribers = new Set<() => void>();
+export function signalArrivalChange() {
+  for (const sync of subscribers) sync();
+}
 const PREFIX = 'arrival:';
 
 export function useArrivalReminders() {
@@ -23,13 +28,23 @@ export function useArrivalReminders() {
     if (Platform.OS === 'web' || !authReady) return;
     let running = false;
     let stopped = false;
-    const isCurrent = () => !stopped && useAuthStore.getState().token === token;
+    let revision = 0;
+    const invalidate = () => {
+      revision++;
+      void reconcile();
+    };
     const reconcile = async () => {
       if (running || stopped || AppState.currentState === 'background') return;
       running = true;
+      const start = revision;
+      const isCurrent = () => !stopped && start === revision && useAuthStore.getState().token === token;
       try {
         const result = token && API_URL ? await apiRequest<{ arrivals: Arrival[] }>('/api/arrivals', { token }) : { arrivals: [] };
-        if (stopped || useAuthStore.getState().token !== token) return;
+        if (!isCurrent()) return;
+        result.arrivals.forEach(item => validateArrival(item));
+        if (token && API_URL && accountId) {
+          await reconcileJourneyGeofence(accountId, result.arrivals.filter(item => item.status === 'scheduled')).catch(() => {});
+        }
         const allowed = (await Notifications.getPermissionsAsync()).granted;
         if (!isCurrent()) return;
         const desired = new Map<string, Arrival>();
@@ -67,13 +82,18 @@ export function useArrivalReminders() {
             return;
           }
         }
-      } catch {
-        // A network failure leaves existing reminders intact.
-      } finally { running = false; }
+      } catch (error) {
+        // Keep deadlines offline. Only a server rejection invalidates this session.
+        if (isCurrent() && error instanceof ApiError && error.status === 401) useAuthStore.getState().clearSession();
+      } finally {
+        running = false;
+        if (start !== revision && !stopped) void reconcile();
+      }
     };
+    subscribers.add(invalidate);
     void reconcile();
     const interval = setInterval(reconcile, 60_000);
     const listener = AppState.addEventListener('change', state => { if (state === 'active') void reconcile(); });
-    return () => { stopped = true; clearInterval(interval); listener.remove(); };
+    return () => { stopped = true; subscribers.delete(invalidate); clearInterval(interval); listener.remove(); };
   }, [token, accountId, authReady]);
 }

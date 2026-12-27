@@ -16,6 +16,10 @@ for (const id of [config.ios?.bundleIdentifier, config.android?.package]) {
 check(/^\d+(\.\d+){0,2}$/.test(config.ios?.buildNumber || ''), 'Set an iOS build number.');
 check(Number.isInteger(config.android?.versionCode) && config.android.versionCode > 0, 'Set an Android version code.');
 check(builds.simulator?.ios?.simulator === true, 'A signing-free iOS simulator build profile is required.');
+check(builds.development?.ios?.buildConfiguration === 'Debug' && builds.preview?.distribution === 'internal', 'Provide development and internal builds.');
+for (const file of [config.icon, config.plugins.find(entry => entry[0] === 'expo-splash-screen')?.[1].image]) {
+  check(!!file && fs.existsSync(path.resolve(root, file)), 'Missing icon or splash asset.');
+}
 check(builds.production?.distribution === 'store', 'A store build profile is required.');
 check(config.ios?.privacyManifests?.NSPrivacyTracking === false, 'Review the app tracking declaration.');
 check(config.ios?.privacyManifests?.NSPrivacyCollectedDataTypes?.length > 0, 'Disclose optional account, backup and arrival data collection.');
@@ -41,7 +45,7 @@ if (process.argv.includes('--production')) {
   for (const key of ['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_PRIVACY_URL', 'EXPO_PUBLIC_SUPPORT_URL']) {
     try {
       const url = new URL(process.env[key] || '');
-      check(url.protocol === 'https:' && !url.username && !url.password && !['localhost', '127.0.0.1', '::1'].includes(url.hostname), `${key} must be a public HTTPS URL.`);
+      check(url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.') && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.(local|localhost)$/.test(url.hostname) && (key !== 'EXPO_PUBLIC_API_URL' || (url.pathname === '/' && !url.search && !url.hash)), `${key} must be a public HTTPS URL.`);
     } catch { errors.push(`Supply ${key} for the production build.`); }
   }
   if (process.argv.includes('--android')) check(!!process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim(), 'Supply the Android Maps key.');

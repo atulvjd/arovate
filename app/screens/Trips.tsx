@@ -83,7 +83,7 @@ export default function TripsScreen() {
   const past = trips.filter(trip => trip.endDate < localDate).sort((a, b) => b.endDate.localeCompare(a.endDate));
   const confirmDelete = (trip: Trip) => Alert.alert(
     `Delete trip to ${trip.city}?`,
-    'This removes the trip and its checklist from this device.',
+    'This removes the trip and checklist. Any server arrival alerts remain scheduled until you cancel them online.',
     [
       { text: 'Keep trip', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => removeTrip(trip.id) },
@@ -107,6 +107,7 @@ export default function TripsScreen() {
         icon={<Ionicons name="add" size={22} color={Theme.colors.white} />}
         onPress={() => router.push('/screens/PlanTrip')}
       />
+      <Text style={styles.copy}>Saving a trip creates a local checklist. Schedule a separate arrival alert to request a missed check-in text.</Text>
       <AppButton title="Itinerary arrival alerts" variant="ghost" onPress={() => router.push('/screens/ItineraryAlerts')} />
       <Text accessibilityRole="header" style={styles.heading}>Current and upcoming</Text>
       {current.length ? current.map(trip => renderTrip(trip, false)) : (

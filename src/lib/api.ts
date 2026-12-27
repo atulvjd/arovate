@@ -1,4 +1,7 @@
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+const configuredURL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+
+// Local HTTP is only available to development builds.
+export const API_URL = __DEV__ || /^https:\/\/[^/@?#]+$/i.test(configuredURL) ? configuredURL : '';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }

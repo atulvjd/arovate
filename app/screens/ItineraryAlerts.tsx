@@ -1,32 +1,29 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import * as Notifications from 'expo-notifications';
-import { Alert, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import AppButton from '../../components/ui/AppButton';
 import { Collapsible } from '../../components/ui/collapsible';
 import Card from '../../components/ui/Card';
 import Screen from '../../components/ui/Screen';
 import { Theme } from '../../constants/theme';
-import { API_URL, apiRequest, errorMessage } from '../../src/lib/api';
+import { API_URL, ApiError, apiRequest, errorMessage } from '../../src/lib/api';
 import { reconcileJourneyGeofence, startJourneyGeofence, stopJourneyGeofence } from '../../src/lib/journey-geofence';
 import { isDateOnly, uniqueId } from '../../src/lib/validation';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
 
-type Status = 'scheduled' | 'arrived' | 'cancelled' | 'submitting' | 'submitted' | 'failed' | 'unconfirmed' | 'expired' | 'delivered';
-type Arrival = { id: string; stop: string; deadline: string; alert_after: string; phone: string; status: Status; cab: string; backup_phone: string | null; backup_status: Status | null; acknowledged_at: number | null; latitude: number | null; longitude: number | null };
-type Overview = { arrivals: Arrival[]; sms_configured: boolean; acknowledgement_enabled: boolean };
-const statusLabels: Record<Status, string> = {
-  scheduled: 'Monitoring',
-  arrived: 'Arrival confirmed',
-  cancelled: 'Cancelled',
-  submitting: 'Submitting SMS',
-  submitted: 'SMS accepted. Waiting for delivery confirmation.',
-  delivered: 'Provider reports SMS delivered.',
-  failed: 'SMS failed. Contact your trusted person directly.',
-  unconfirmed: 'SMS submission unconfirmed. Contact your trusted person directly.',
-  expired: 'Alert expired before it could be sent. Contact your trusted person directly.',
-};
+import { type Arrival, type Overview, approved, backupLabel, countdown, statusLabels, validateArrival } from '../../src/lib/journey-status';
+import { signalArrivalChange } from '../../src/hooks/use-arrival-reminders';
+
+function Countdown({ arrival }: { arrival: Arrival }) {
+  const [now, setNow] = useState(Date.now);
+  useFocusEffect(useCallback(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []));
+  return <Text style={styles.status}>{countdown(arrival, now)}</Text>;
+}
 
 // Read the clock when the user schedules or extends an alert.
 function currentTime() {
@@ -34,8 +31,23 @@ function currentTime() {
 }
 
 export default function ItineraryAlerts() {
-  const router = useRouter();
   const token = useAuthStore(state => state.token);
+  const owner = useAuthStore(state => state.user?.id);
+  return <JourneyScreen key={owner ?? 'signed-out'} token={token} />;
+}
+
+function JourneyScreen({ token }: { token: string | null }) {
+  const router = useRouter();
+  const [syncError, setSyncError] = useState('');
+  const [lastSync, setLastSync] = useState<number | null>(null);
+  const handleFailure = useCallback((error: unknown) => {
+    if (useAuthStore.getState().token !== token) return;
+    if (error instanceof ApiError && error.status === 401) {
+      useAuthStore.getState().clearSession();
+      return;
+    }
+    setSyncError(errorMessage(error));
+  }, [token]);
   const contacts = useAppStore(state => state.trustedContacts);
   const traveler = useAppStore(state => state.userProfile.name).trim();
   const [overview, setOverview] = useState<(Overview & { session: string }) | null>(null);
@@ -52,9 +64,10 @@ export default function ItineraryAlerts() {
   const requestVersion = useRef(0);
   const operationInProgress = useRef(false);
   const pending = useRef<{ body: string; id: string } | null>(null);
-  const contact = contacts.find(item => item.id === contactId);
-  const backupContact = contacts.find(item => item.id === backupContactId);
   const data = overview?.session === token ? overview : null;
+  const eligible = contacts.filter(item => approved(data?.approved_phones, item.phone));
+  const contact = eligible.find(item => item.id === contactId);
+  const backupContact = data?.acknowledgement_enabled ? eligible.find(item => item.id === backupContactId) : undefined;
 
   const refresh = useCallback(async (afterMutation = false) => {
     if (!token || !API_URL || (operationInProgress.current && !afterMutation)) return;
@@ -62,18 +75,23 @@ export default function ItineraryAlerts() {
     try {
       const result = await apiRequest<Overview>('/api/arrivals', { token });
       if (version === requestVersion.current && useAuthStore.getState().token === token) {
+        if (!Array.isArray(result.arrivals)) throw new Error('Journey status unavailable.');
+        result.arrivals.forEach(item => validateArrival(item));
+        setLastSync(Date.now());
+        setSyncError('');
         setOverview({ ...result, session: token });
         void reconcileJourneyGeofence(useAuthStore.getState().user?.id, result.arrivals.filter(item => item.status === 'scheduled')).catch(() => {});
       }
     } catch (error) {
-      if (version === requestVersion.current && useAuthStore.getState().token === token) setFeedback(errorMessage(error));
+      if (version === requestVersion.current) handleFailure(error);
     }
-  }, [token]);
+  }, [handleFailure, token]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
-    const interval = setInterval(() => { void refresh(); }, 15_000);
-    return () => clearInterval(interval);
+    const resume = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    const interval = setInterval(() => { if (AppState.currentState !== 'background') void refresh(); }, 15_000);
+    return () => { clearInterval(interval); resume.remove(); };
   }, [refresh]));
 
   const run = async (work: () => Promise<string>) => {
@@ -88,7 +106,15 @@ export default function ItineraryAlerts() {
       if (useAuthStore.getState().token === token) setFeedback(result);
     }
     catch (error) {
-      if (useAuthStore.getState().token === token) setFeedback(`${errorMessage(error)} Refresh to check the server status.`);
+      if (useAuthStore.getState().token === token) {
+        if (error instanceof ApiError && error.status === 401) handleFailure(error);
+        else {
+          const message = `${errorMessage(error)} Refresh to check the server status. Existing alerts may still send.`;
+          setFeedback(message);
+          Alert.alert('Action not confirmed', message);
+          await refresh(true);
+        }
+      }
     } finally { operationInProgress.current = false; setBusy(false); }
   };
 
@@ -102,12 +128,17 @@ export default function ItineraryAlerts() {
     const localTime = time.trim();
     const deadline = new Date(`${localDate}T${localTime}:00`);
     if (!isDateOnly(localDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(localTime)
-      || !Number.isFinite(deadline.getTime()) || deadline.getTime() < currentTime() + 60_000
+      || !Number.isFinite(deadline.getTime()) || deadline.getTime() < currentTime() + 60_000 || deadline.getTime() > currentTime() + 31 * 86400_000
       || deadline.getHours() !== Number(localTime.slice(0, 2)) || deadline.getMinutes() !== Number(localTime.slice(3))) {
-      setFeedback('Enter a valid local date and 24-hour time at least one minute from now.');
+      setFeedback('Enter a valid local date and 24-hour time between one minute and 31 days from now.');
       return;
     }
     const backupPhone = data?.acknowledgement_enabled ? backupContact?.phone.replace(/[\s()-]/g, '') ?? null : null;
+    if (backupContactId && !backupContact) {
+      setFeedback('The selected backup contact is unavailable. Choose again before scheduling.');
+      setBackupContactId('');
+      return;
+    }
     if (backupPhone && (!/^\+[1-9]\d{7,14}$/.test(backupPhone) || backupPhone === phone)) {
       setFeedback('Choose a different backup contact with a country code.');
       return;
@@ -125,12 +156,15 @@ export default function ItineraryAlerts() {
     const id = pending.current.id;
     Alert.alert(
       'Enable missed-arrival SMS?',
-      `If you don’t confirm arrival by ${new Date(deadline.getTime() + 600_000).toLocaleString()}, the server will attempt to text ${contact.name} at ${phone}. The text includes your name, expected stop, and cab details. ${backupContact ? `If nobody acknowledges within ten more minutes, the server will attempt to text ${backupContact.name}. ` : ''}Confirm every selected contact agreed.`,
+      `Expected at ${body.stop} on ${deadline.toLocaleString()}. If you don’t confirm arrival by ${new Date(deadline.getTime() + 600_000).toLocaleString()}, the server will attempt to text ${contact.name} at ${phone}. The text includes your name, expected stop, and cab details. ${backupContact ? `If nobody acknowledges within ten minutes of the first attempt, the server will attempt to text ${backupContact.name} at ${backupPhone}. ` : ''}Confirm every selected contact agreed.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Contact agreed', onPress: () => run(async () => {
+        { text: backupPhone ? 'Both agreed · schedule' : 'Contact agreed · schedule', onPress: () => run(async () => {
           const saved = await apiRequest<Arrival>(`/api/arrivals/${id}`, { method: 'PUT', token, body: { id, ...body } });
           if (useAuthStore.getState().token !== token) return '';
+          validateArrival(saved, id, 'scheduled');
+          signalArrivalChange();
+          Alert.alert('Server accepted journey', `${saved.stop} · ${new Date(saved.deadline).toLocaleString()}. Confirm arrival online before the alert time.`);
           requestVersion.current++;
           setOverview(current => current?.session === token ? {
             ...current, arrivals: [saved, ...current.arrivals.filter(item => item.id !== saved.id)],
@@ -146,12 +180,16 @@ export default function ItineraryAlerts() {
 
   const update = (id: string, action: 'arrive' | 'cancel') => run(async () => {
     const saved = await apiRequest<Arrival>(`/api/arrivals/${id}/${action}`, { method: 'POST', token });
+    if (useAuthStore.getState().token !== token) return '';
+    validateArrival(saved, id, action === 'arrive' ? 'arrived' : 'cancelled');
+    signalArrivalChange();
+    await stopJourneyGeofence(id).catch(() => {});
+    if (useAuthStore.getState().token !== token) return '';
     requestVersion.current++;
     setOverview(current => current?.session === token ? {
       ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
     } : current);
     await refresh(true);
-    await stopJourneyGeofence(id).catch(() => {});
     return action === 'arrive' ? 'Arrival confirmed by the server.' : 'The alert was cancelled.';
   });
 
@@ -166,6 +204,10 @@ export default function ItineraryAlerts() {
           const saved = await apiRequest<Arrival>(`/api/arrivals/${arrival.id}/deadline`, {
             method: 'PATCH', token, body: { previous_deadline: arrival.deadline, deadline: deadline.toISOString() },
           });
+          if (useAuthStore.getState().token !== token) return '';
+          validateArrival(saved, arrival.id, 'scheduled');
+          if (Date.parse(saved.deadline) !== deadline.getTime()) throw new Error('The new deadline was not confirmed.');
+          signalArrivalChange();
           requestVersion.current++;
           setOverview(current => current?.session === token ? {
             ...current, arrivals: current.arrivals.map(item => item.id === saved.id ? saved : item),
@@ -180,27 +222,34 @@ export default function ItineraryAlerts() {
   return (
     <Screen scrollable contentStyle={styles.content}>
       <Text style={styles.copy}>Set an expected stop and arrival time. If you haven’t checked in ten minutes after that time, the server attempts to text your trusted contact. Check in online when you arrive. If plans change, extend the deadline or cancel the alert.</Text>
+      {!token && <Text style={styles.status}>Sign in to check server alerts. Signing out or losing your connection does not cancel a scheduled alert.</Text>}
       {!token && <AppButton title="Open account settings" onPress={() => router.push('/screens/Account')} />}
       {token && !API_URL && <Text style={styles.copy}>This build has no connected backend.</Text>}
       {token && API_URL && (
         <>
           {Platform.OS !== 'web' && <AppButton title="Enable arrival reminders" variant="ghost" onPress={() => run(async () => {
             const permission = await Notifications.requestPermissionsAsync();
+            if (permission.granted) signalArrivalChange();
             return permission.granted ? 'Reminders enabled. Upcoming stops will sync within one minute.' : 'Reminders are off. Enable them in device settings.';
           })} />}
           <AppButton title="Refresh alert status" variant="ghost" disabled={busy} onPress={() => refresh()} />
+          <Text accessibilityLiveRegion="polite" style={styles.copy}>{syncError ? 'Server status unavailable. Showing the last known information.' : lastSync ? 'Connected at last refresh' : 'Checking server…'}{lastSync ? ` · Last sync ${new Date(lastSync).toLocaleString()}` : ''}</Text>
+          {!!syncError && <Text style={styles.status}>{syncError} Arrival requires online confirmation. Call your contact directly if needed.</Text>}
+          {data?.worker_ready === false && <Text accessibilityRole="alert" style={styles.status}>Alert processing may be delayed. Contact your trusted person directly.</Text>}
           {data && !data.sms_configured && <Text style={styles.copy}>Automatic SMS is unavailable on this server.</Text>}
           {data?.arrivals.map(arrival => (
             <Card key={arrival.id} style={styles.card}>
               <Text accessibilityRole="header" style={styles.heading}>{arrival.stop}</Text>
               {!!arrival.cab && <Text style={styles.copy}>Cab · {arrival.cab}</Text>}
               {arrival.acknowledged_at && <Text style={styles.status}>A contact acknowledged the alert at {new Date(arrival.acknowledged_at * 1000).toLocaleString()}. Arrival is still unconfirmed.</Text>}
-              {arrival.backup_phone && <Text style={styles.copy}>Backup contact · {arrival.backup_phone}{arrival.backup_status ? ` · ${statusLabels[arrival.backup_status]}` : ''}</Text>}
+              <Text style={styles.copy}>Primary · {arrival.phone}</Text>
+              {arrival.backup_phone && <Text style={styles.copy}>Backup · {arrival.backup_phone} · {backupLabel(arrival)}</Text>}
               <Text style={styles.copy}>Arrival due {new Date(arrival.deadline).toLocaleString()}</Text>
-              <Text style={styles.copy}>Alert after {new Date(arrival.alert_after).toLocaleString()} · {arrival.phone}</Text>
+              <Text style={styles.copy}>Alert after {new Date(arrival.alert_after).toLocaleString()}</Text>
               <Text style={styles.status}>{statusLabels[arrival.status]}</Text>
               {arrival.status === 'scheduled' && (
                 <>
+                  <Countdown arrival={arrival} />
                   {arrival.latitude !== null && arrival.longitude !== null && <AppButton title="Enable destination reminder" variant="ghost" disabled={busy} onPress={() => Alert.alert(
                     'Monitor this destination?',
                     'Location is used to notify you when you enter a 150 m area near this destination. Confirm arrival online to stop the server alert. Background reminders need a native build and may be delayed by your phone. Enabling replaces any previous monitored destination.',
@@ -250,14 +299,15 @@ export default function ItineraryAlerts() {
                 </View>
               </Collapsible>
               <Text style={styles.status}>Trusted contact</Text>
-              {contacts.map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === contactId ? 'primary' : 'ghost'} onPress={() => { setContactId(item.id); if (backupContactId === item.id) setBackupContactId(''); }} />)}
+              {!eligible.length && <Text style={styles.copy}>Add a trusted contact with a country code. The pilot operator must approve the number after the contact agrees.</Text>}
+              {eligible.map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === contactId ? 'primary' : 'ghost'} onPress={() => { setContactId(item.id); if (backupContactId === item.id) setBackupContactId(''); }} />)}
               {data.acknowledgement_enabled && <>
                 <Text style={styles.status}>Backup contact (optional)</Text>
                 <AppButton title="No backup contact" variant={backupContactId ? 'ghost' : 'primary'} onPress={() => setBackupContactId('')} />
-                {contacts.filter(item => item.id !== contactId).map(item => <AppButton key={item.id} title={item.name} variant={item.id === backupContactId ? 'primary' : 'ghost'} onPress={() => setBackupContactId(item.id)} />)}
+                {eligible.filter(item => item.id !== contactId && item.phone.replace(/[\s()-]/g, '') !== contact?.phone.replace(/[\s()-]/g, '')).map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === backupContactId ? 'primary' : 'ghost'} onPress={() => setBackupContactId(item.id)} />)}
               </>}
               <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
-              <AppButton title="Review and schedule alert" loading={busy} onPress={schedule} />
+              <AppButton title="Review and schedule alert" loading={busy} disabled={!!syncError || data.worker_ready === false || !eligible.length} onPress={schedule} />
             </Card>
           )}
         </>

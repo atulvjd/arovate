@@ -1,3 +1,5 @@
+import { stopJourneyGeofence } from '../../src/lib/journey-geofence';
+import { useAuthStore } from '../../src/store/use-auth-store';
 import React, { useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -28,11 +30,21 @@ export default function SettingsScreen() {
     setDialerFeedback(`Saved ${normalized} for ${destination.trim()} on this device.`);
   };
   const [busy, setBusy] = useState(false);
-  const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account, backup, and scheduled server alerts are kept. Cancel arrival alerts online before deleting device data.', [
-    { text: 'Cancel', style: 'cancel' }, { text: 'Delete device data', style: 'destructive', onPress: async () => {
+  const clearDeviceData = () => Alert.alert('Delete data on this device?', 'This signs you out on this device and removes your local profile, contacts, trips, reports, recordings, and reminder. Your cloud account, backup, and scheduled server alerts are kept. Cancel arrival alerts online before deleting device data.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Review server alerts', onPress: () => router.push('/screens/ItineraryAlerts') },
+    { text: 'Delete device data', style: 'destructive', onPress: async () => {
       setBusy(true);
       try {
         const state = useAppStore.getState();
+        useAuthStore.getState().clearSession();
+        await useAuthStore.persist.clearStorage();
+        if (Platform.OS !== 'web') {
+          await stopJourneyGeofence();
+          const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+          await Promise.all(scheduled.filter(item => item.identifier.startsWith('arrival:'))
+            .map(item => Notifications.cancelScheduledNotificationAsync(item.identifier)));
+        }
         if (state.checkIn?.notificationId && Platform.OS !== 'web') await Notifications.cancelScheduledNotificationAsync(state.checkIn.notificationId);
         for (const recording of state.recordings) {
           if (Platform.OS !== 'web') { const file = new File(recording.uri); if (file.exists) file.delete(); }

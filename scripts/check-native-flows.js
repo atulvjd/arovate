@@ -7,7 +7,53 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+function loadLibrary(name, context = {}) {
+  const code = fs.readFileSync(path.resolve(__dirname, '../src/lib', name + '.ts'), 'utf8');
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(code, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports, ...context });
+  return exports;
+}
+
+async function checkJourneyStatus() {
+  const { approved, countdown, validateArrival, backupLabel } = loadLibrary('journey-status');
+  const now = Date.UTC(2026, 1, 1, 10);
+  const arrival = {
+    id: 'sample', phone: '+15550100001', stop: 'Demo stop', status: 'scheduled',
+    deadline: new Date(now).toISOString(), alert_after: new Date(now + 600000).toISOString(),
+  };
+  assert.ok(approved([arrival.phone], '+1 (555) 010-0001'));
+  assert.equal(approved([], arrival.phone), false);
+  assert.match(countdown(arrival, now - 1000), /Arrival in 00:00:01/);
+  assert.match(countdown(arrival, now), /Grace period left 00:10:00/);
+  assert.match(countdown(arrival, now + 600000), /Refresh/);
+  assert.match(backupLabel({ ...arrival, acknowledged_at: 1, backup_status: 'submitted' }), /accepted/);
+
+  let online = false;
+  assert.equal(loadLibrary('api', {
+    __DEV__: false, process: { env: { EXPO_PUBLIC_API_URL: 'http://example.invalid' } },
+  }).API_URL, '');
+  const api = loadLibrary('api', {
+    __DEV__: false,
+    process: { env: { EXPO_PUBLIC_API_URL: 'https://example.invalid' } },
+    setTimeout, clearTimeout, AbortController,
+    fetch: async () => {
+      if (!online) throw new Error('offline');
+      return { ok: true, json: async () => ({ ...arrival, status: 'arrived' }) };
+    },
+  });
+  const checkIn = async () => validateArrival(await api.apiRequest('/api/arrivals/sample/arrive', { method: 'POST' }), 'sample', 'arrived');
+  await assert.rejects(checkIn(), /could not be confirmed/);
+  assert.throws(() => validateArrival(arrival, 'sample', 'arrived'), /did not confirm/);
+  assert.throws(() => validateArrival(arrival, 'different', 'scheduled'), /did not confirm/);
+  online = true;
+  assert.equal((await checkIn()).status, 'arrived');
+  console.log('Mocked journey checks passed: approval, grace boundaries, escalation, offline check-in, stale replies and recovery.');
+}
+
 async function main() {
+  await checkJourneyStatus();
   let callback;
   let stopped = 0;
   let permission = true;
@@ -71,6 +117,16 @@ async function main() {
   await enter('journey');
   assert.equal(notifications.length, 1, 'Expired journeys must not notify');
   assert.ok(stopped >= 4);
+  await api.startJourneyGeofence(journey);
+  const schedule = modules['expo-notifications'].scheduleNotificationAsync;
+  modules['expo-notifications'].scheduleNotificationAsync = async () => { throw new Error('Notification rejected'); };
+  await assert.rejects(enter('journey'), /Notification rejected/);
+  modules['expo-notifications'].scheduleNotificationAsync = schedule;
+  await Promise.all([enter('journey'), api.reconcileJourneyGeofence('owner', [{ id: journey.id, deadline: new Date(journey.deadline).toISOString() }])]);
+  await enter('journey');
+  assert.equal(notifications.length, 2, 'Failed notification must be retryable, reconciliation must not restore stale state');
+  await Promise.all([api.stopJourneyGeofence(journey.id), enter('journey')]);
+  assert.equal(notifications.length, 2, 'A queued event cannot resurrect a cancelled reminder');
   console.log('Mocked native checks passed: permission denial, concurrent entry events, corrupt state, sign-out, cancellation and expiry.');
 }
 
