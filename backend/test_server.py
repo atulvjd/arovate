@@ -2,6 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,6 +28,21 @@ class ApiTests(unittest.TestCase):
             self.assertNotIn('mailto:', response.text)
 
     def setUp(self):
+        env = patch.dict('os.environ', {'AROVATE_ENV':'test'}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        for module, name, check in [
+            (arrival_alerts, 'sms_enabled', lambda: bool(arrival_alerts.sms_config())),
+            (server, 'sms_enabled', lambda: bool(arrival_alerts.sms_config())),
+            (account_recovery, 'email_enabled', lambda: bool(os.getenv('AROVATE_SMTP_HOST'))),
+            (server, 'email_enabled', lambda: bool(os.getenv('AROVATE_SMTP_HOST'))),
+        ]:
+            adapter = patch.object(module, name, side_effect=check)
+            adapter.start()
+            self.addCleanup(adapter.stop)
+        transport = patch.object(arrival_alerts, 'urlopen', side_effect=AssertionError('Unexpected network request'))
+        transport.start()
+        self.addCleanup(transport.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.previous_path = server.DB_PATH
         server.DB_PATH = str(Path(self.directory.name) / 'test.sqlite3')

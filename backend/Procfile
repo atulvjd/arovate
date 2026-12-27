@@ -1,1 +1,1 @@
-web: uvicorn server:app --host 0.0.0.0 --port $PORT
+web: umask 077; exec uvicorn server:app --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log --no-proxy-headers --limit-concurrency 64 --timeout-keep-alive 5 --timeout-graceful-shutdown 30

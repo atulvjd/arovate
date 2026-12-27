@@ -1,5 +1,6 @@
 """Single-use email verification and password recovery codes."""
 import hashlib
+from collections import deque
 import logging
 import os
 import secrets
@@ -8,7 +9,7 @@ import ssl
 import time
 from email.message import EmailMessage
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -43,14 +44,30 @@ def init_recovery(db):
     """)
 
 
+# Explicitly selected, process-local development mailbox, never exposed over HTTP.
+mailbox = deque(maxlen=10)
+
+
+def email_enabled():
+    if os.getenv('AROVATE_ENV') in ('staging','production'):
+        return bool(os.getenv('AROVATE_EMAIL_MODE') == 'smtp' and os.getenv('AROVATE_SMTP_HOST') and os.getenv('AROVATE_MAIL_FROM'))
+    return os.getenv('AROVATE_EMAIL_MODE') == 'memory'
+
+
 def send_code(email, code, purpose):
+    if not email_enabled():
+        raise OSError('Mail disabled')
+    if os.getenv('AROVATE_EMAIL_MODE') == 'memory':
+        mailbox.append((email,code,purpose))
+        return
+
     message = EmailMessage()
     message['From'] = os.environ['AROVATE_MAIL_FROM']
     message['To'] = email
     message['Subject'] = 'AroVate email verification' if purpose == 'verify' else 'AroVate password reset'
     message.set_content(
-        f"Your AroVate {purpose} code is:\n\n{code}\n\n"
-        "Paste it in Account & backup. It expires in 15 minutes and can be used once. "
+        f"Your AroVate {purpose} code expires in 15 minutes:\n\n{code}\n\n"
+        "Enter this single-use code in Account & backup. Never forward it. "
         "If you did not request it, you can ignore this email."
     )
     with smtplib.SMTP_SSL(os.environ['AROVATE_SMTP_HOST'],
@@ -65,8 +82,8 @@ def router_for(database, current_user, auth_limit, password_hash):
     router = APIRouter(prefix='/api/auth')
     generic = {'message': 'If eligible, an email has been requested. Check your inbox for a code.'}
 
-    def issue(email, owner, purpose):
-        if not os.getenv('AROVATE_SMTP_HOST') or not os.getenv('AROVATE_MAIL_FROM'):
+    def issue(email, owner, purpose, tasks):
+        if not email_enabled():
             raise HTTPException(503, 'Email services are unavailable on this server.')
         code = secrets.token_urlsafe(32)
         digest = hashlib.sha256(code.encode()).hexdigest()
@@ -83,13 +100,16 @@ def router_for(database, current_user, auth_limit, password_hash):
                 db.execute('DELETE FROM email_codes WHERE owner = ? AND purpose = ?', (owner, purpose))
                 db.execute('INSERT INTO email_codes VALUES (?, ?, ?, ?)', (digest, owner, purpose, now + 900))
         if owner:
-            try:
-                send_code(email, code, purpose)
-            except (OSError, smtplib.SMTPException):
-                with database() as db:
-                    db.execute('DELETE FROM email_codes WHERE digest = ?', (digest,))
-                logger.warning('Account email could not be submitted')
+            tasks.add_task(deliver, email, code, purpose, digest)
         return generic
+
+    def deliver(email, code, purpose, digest):
+        try:
+            send_code(email, code, purpose)
+        except (OSError, ValueError, smtplib.SMTPException):
+            with database() as db:
+                db.execute('DELETE FROM email_codes WHERE digest = ?', (digest,))
+            logger.warning('{"event":"email_submission_failed"}')
 
     @router.get('/email-status')
     def email_status(owner=Depends(current_user)):
@@ -98,17 +118,17 @@ def router_for(database, current_user, auth_limit, password_hash):
         return {'verified': bool(verified)}
 
     @router.post('/request-verification', dependencies=[Depends(auth_limit)])
-    def request_verification(owner=Depends(current_user)):
+    def request_verification(tasks: BackgroundTasks, owner=Depends(current_user)):
         with database() as db:
             email = db.execute('SELECT email FROM users WHERE id = ?', (owner,)).fetchone()[0]
-        return issue(email, owner, 'verify')
+        return issue(email, owner, 'verify', tasks)
 
     @router.post('/request-reset', dependencies=[Depends(auth_limit)])
-    def request_reset(body: RecoveryEmail):
+    def request_reset(body: RecoveryEmail, tasks: BackgroundTasks):
         email = body.email.strip().lower()
         with database() as db:
             row = db.execute('SELECT id FROM users WHERE email = ?', (email,)).fetchone()
-        return issue(email, row[0] if row else None, 'reset')
+        return issue(email, row[0] if row else None, 'reset', tasks)
 
     @router.post('/verify-email', dependencies=[Depends(auth_limit)])
     def verify_email(body: EmailCode, owner=Depends(current_user)):

@@ -12,7 +12,7 @@ def clean(database_path, days, apply=False):
     cutoff = time.time() - days * 86400
     terminal = ('arrived', 'cancelled', 'expired', 'failed', 'delivered')
     placeholders = ','.join('?' for _ in terminal)
-    query = f"FROM arrival_checks WHERE deadline < ? AND status IN ({placeholders})"
+    query = f"FROM arrival_checks WHERE deadline < ? AND status IN ({placeholders}) AND (backup_status IS NULL OR backup_status IN ('delivered','failed'))"
     with closing(sqlite3.connect(f"{Path(database_path).resolve().as_uri()}?mode=rw", uri=True)) as db:
         db.execute('PRAGMA foreign_keys = ON')
         with db:

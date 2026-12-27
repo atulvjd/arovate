@@ -10,3 +10,6 @@
 !public_pages.py
 !content/
 !content/**
+!runtime.py
+!backup_service.py
+!monitor.py

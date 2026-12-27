@@ -39,7 +39,7 @@ def setup(dev=False):
     if sys.version_info < (3, 12):
         raise ValueError('Use Python 3.12 or newer for setup.')
     if not ENV.exists():
-        with ENV.open('x', opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+        with open(ENV, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
             file.write((BACKEND / '.env.example').read_text())
     if not PYTHON.exists():
         venv.EnvBuilder(with_pip=True).create(BACKEND / '.venv')
@@ -49,13 +49,18 @@ def setup(dev=False):
 
 
 def check(require_providers=False):
-    from arrival_alerts import public_origin, sms_config
+    from runtime import validate
+    from backup_service import validate_backup_config
+    from account_recovery import email_enabled
+    from arrival_alerts import public_origin, sms_config, sms_enabled
+    validate()
+    validate_backup_config()
     from cryptography.fernet import Fernet
     errors = []
     sms_keys = ('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER')
     sms_present = any(os.getenv(key) for key in sms_keys)
     sms_ready = bool(sms_config())
-    print('SMS: ' + ('configured (delivery unverified)' if sms_ready else 'unavailable'))
+    print('SMS: ' + ('configured (delivery unverified)' if sms_enabled() else 'unavailable'))
     if sms_present and not sms_ready:
         errors.append('Complete the Twilio account, token and E.164 sender settings.')
     recipients = [pair.strip() for pair in os.getenv('AROVATE_ARRIVAL_RECIPIENTS', '').split(',') if pair.strip()]
@@ -76,7 +81,7 @@ def check(require_providers=False):
         errors.append('Public origin must be an HTTPS origin without a path, credentials or query.')
     host, sender = os.getenv('AROVATE_SMTP_HOST'), os.getenv('AROVATE_MAIL_FROM')
     email_ready = bool(host and sender)
-    print('Email: ' + ('configured (delivery unverified)' if email_ready else 'unavailable'))
+    print('Email: ' + ('configured (delivery unverified)' if email_enabled() else 'unavailable'))
     if bool(host) != bool(sender):
         errors.append('Set both SMTP host and mail sender.')
     if bool(os.getenv('AROVATE_SMTP_USER')) != bool(os.getenv('AROVATE_SMTP_PASSWORD')):
@@ -96,7 +101,7 @@ def check(require_providers=False):
         except (ValueError, TypeError):
             errors.append('Data encryption key must be a valid Fernet key.')
     print('Encryption key: ' + ('environment' if key else 'persistent database sidecar; preserve it for restores'))
-    if require_providers and not (sms_ready and recipients and origin_ready and email_ready):
+    if require_providers and not (sms_enabled() and recipients and origin_ready and email_ready and email_enabled()):
         errors.append('Provider readiness requires SMS, approved recipients, HTTPS origin and email.')
     for error in errors:
         print('Configuration error: ' + error, file=sys.stderr)
@@ -134,7 +139,7 @@ def main():
                 raise ValueError('Port must be between 1 and 65535.')
             os.chdir(ROOT)
             os.execv(sys.executable, [sys.executable, '-m', 'uvicorn', 'backend.server:app',
-                                    '--host', args.host, '--port', str(args.port), '--no-proxy-headers'])
+                                    '--host', args.host, '--port', str(args.port), '--no-proxy-headers', '--no-access-log', '--limit-concurrency', '64'])
     else:
         return 1
     return 0

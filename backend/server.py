@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Literal, Optional
 import asyncio
 import hashlib
+import logging
+import re
 import hmac
 import json
 import os
@@ -26,11 +28,19 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 if __package__:
+    from .backup_service import run_backups, validate_backup_config
+    from .runtime import Guard, hosted, validate
+    from .arrival_alerts import migrate_journeys, worker_ready, sms_enabled, public_origin
+    from .account_recovery import email_enabled
     from .private_records import load_cipher, seal, unseal, migrate
     from .account_recovery import init_recovery, router_for as recovery_router
     from .arrival_alerts import init_arrivals, router_for, run_arrivals
     from .public_pages import router as public_pages_router
 else:
+    from backup_service import run_backups, validate_backup_config
+    from runtime import Guard, hosted, validate
+    from arrival_alerts import migrate_journeys, worker_ready, sms_enabled, public_origin
+    from account_recovery import email_enabled
     from private_records import load_cipher, seal, unseal, migrate
     from account_recovery import init_recovery, router_for as recovery_router
     from arrival_alerts import init_arrivals, router_for, run_arrivals
@@ -46,6 +56,7 @@ def database():
     connection = sqlite3.connect(DB_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA secure_delete = ON")
     try:
         with connection:
             yield connection
@@ -55,6 +66,8 @@ def database():
 
 def init_database():
     with database() as db:
+        if db.execute('PRAGMA user_version').fetchone()[0] > 11:
+            raise RuntimeError('Newer database version detected')
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL);
@@ -78,26 +91,47 @@ def init_database():
         """)
         init_arrivals(db)
         init_recovery(db)
-        migrate(db, load_cipher(DB_PATH))
+        db.execute('BEGIN IMMEDIATE')
+        cipher = load_cipher(DB_PATH)
+        migrate(db, cipher)
+        migrate_journeys(db, cipher)
+        if 'started' not in {row[1] for row in db.execute('PRAGMA table_info(sos)')}:
+            db.execute('ALTER TABLE sos ADD COLUMN started TEXT')
+        for row in db.execute('SELECT * FROM sos'):
+            context = 'sos:' + row['user_id'] + ':' + row['id']
+            event = unseal(cipher, row['data'], context)
+            if row['started'] is None:
+                db.execute('UPDATE sos SET data=?, started=? WHERE user_id=? AND id=?',
+                           (seal(cipher,event,context), event['timestamp'], row['user_id'], row['id']))
+        db.execute('CREATE INDEX IF NOT EXISTS sos_history ON sos(user_id,started,id)')
+        db.execute('DELETE FROM worker_health')
+        db.execute('PRAGMA user_version=11')
 
 
 @asynccontextmanager
 async def lifespan(app):
+    logging.getLogger('uvicorn.access').disabled = True
+    validate()
+    validate_backup_config()
+    if hosted():
+        os.umask(0o077)
     init_database()
     stop = asyncio.Event()
+    snapshots = asyncio.create_task(run_backups(DB_PATH, stop))
     worker = asyncio.create_task(run_arrivals(database, stop))
+    app.state.worker = worker
     try:
         yield
     finally:
         stop.set()
-        await worker
+        await asyncio.gather(worker, snapshots)
 
 
-app = FastAPI(title="AroVate API", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="AroVate API", version="2.1.0", lifespan=lifespan, docs_url=None if hosted() else "/docs", redoc_url=None, openapi_url=None if hosted() else "/openapi.json")
 app.include_router(public_pages_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in os.environ.get("AROVATE_CORS_ORIGINS", "http://localhost:8081,http://localhost:3000").split(",") if origin.strip()],
+    allow_origins=[origin.strip() for origin in os.environ.get("AROVATE_CORS_ORIGINS", "" if hosted() else "http://localhost:8081,http://localhost:3000").split(",") if origin.strip()],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -115,6 +149,8 @@ async def private_responses(request, call_next):
         response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
+
+app.add_middleware(Guard)
 
 security = HTTPBearer(auto_error=False)
 
@@ -166,7 +202,7 @@ class Credentials(BaseModel):
     @classmethod
     def valid_email(cls, value):
         value = value.strip().lower()
-        if value.count("@") != 1 or "." not in value.split("@")[-1] or any(c.isspace() for c in value):
+        if not re.fullmatch(r"[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}", value):
             raise ValueError("Enter a valid email address")
         return value
 
@@ -188,6 +224,10 @@ app.include_router(recovery_router(database, current_user, auth_limit, password_
 
 @app.post("/api/auth/register", status_code=201, dependencies=[Depends(auth_limit)])
 def register(credentials: Credentials):
+    if hosted():
+        invited = {item.strip().lower() for item in os.getenv('AROVATE_PILOT_EMAILS', '').split(',')}
+        if credentials.email not in invited:
+            raise HTTPException(403, 'Registration is limited to pilot accounts.')
     user_id = str(uuid.uuid4())
     hashed = password_hash(credentials.password)
     try:
@@ -310,6 +350,10 @@ class SOSAlert(BaseModel):
     status: Literal["active", "resolved"] = "active"
 
 
+def read_sos(row, owner):
+    return unseal(load_cipher(DB_PATH), row['data'], 'sos:'+owner+':'+row['id'])
+
+
 @app.put("/api/sos/{alert_id}")
 def record_sos(alert_id: str, alert: SOSAlert, user_id=Depends(current_user)):
     if alert_id != alert.id:
@@ -324,14 +368,15 @@ def record_sos(alert_id: str, alert: SOSAlert, user_id=Depends(current_user)):
     if not active:
         payload["resolved_at"] = timestamp
     with database() as db:
-        db.execute("INSERT OR IGNORE INTO sos VALUES (?, ?, ?, ?)", (user_id, alert_id, json.dumps(payload), int(active)))
-        row = db.execute("SELECT data, active FROM sos WHERE user_id = ? AND id = ?", (user_id, alert_id)).fetchone()
+        db.execute("INSERT OR IGNORE INTO sos(user_id,id,data,active) VALUES (?, ?, ?, ?)", (user_id, alert_id, seal(load_cipher(DB_PATH), payload, 'sos:'+user_id+':'+alert_id), int(active)))
+        db.execute("UPDATE sos SET started=? WHERE user_id=? AND id=? AND started IS NULL", (payload['timestamp'],user_id,alert_id))
+        row = db.execute("SELECT data, active, id FROM sos WHERE user_id = ? AND id = ?", (user_id, alert_id)).fetchone()
         if not active and row["active"]:
-            previous = json.loads(row["data"])
+            previous = read_sos(row,user_id)
             previous.update(status="resolved", resolved_at=timestamp)
-            db.execute("UPDATE sos SET active = 0, data = ? WHERE user_id = ? AND id = ?", (json.dumps(previous), user_id, alert_id))
+            db.execute("UPDATE sos SET active = 0, data = ? WHERE user_id = ? AND id = ?", (seal(load_cipher(DB_PATH), previous, 'sos:'+user_id+':'+alert_id), user_id, alert_id))
             return {**previous, "message": "Event saved. No emergency service or contact has been notified."}
-    return {**json.loads(row[0]), "status": "active" if row[1] else "resolved", "message": "Event saved. No emergency service or contact has been notified."}
+    return {**read_sos(row,user_id), "status": "active" if row[1] else "resolved", "message": "Event saved. No emergency service or contact has been notified."}
 
 
 @app.post("/api/sos/deactivate/{alert_id}")
@@ -339,18 +384,18 @@ def deactivate_sos(alert_id: str, user_id=Depends(current_user)):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT data, active FROM sos WHERE user_id = ? AND id = ?",
+            "SELECT data, active, id FROM sos WHERE user_id = ? AND id = ?",
             (user_id, alert_id),
         ).fetchone()
         if row is None:
             raise HTTPException(404, "Alert not found")
-        payload = json.loads(row["data"])
+        payload = read_sos(row,user_id)
         if row["active"]:
             payload["resolved_at"] = now()
             payload["status"] = "resolved"
             db.execute(
                 "UPDATE sos SET active = 0, data = ? WHERE user_id = ? AND id = ?",
-                (json.dumps(payload), user_id, alert_id),
+                (seal(load_cipher(DB_PATH), payload, 'sos:'+user_id+':'+alert_id), user_id, alert_id),
             )
     return {
         "id": alert_id, "status": "resolved", "delivery": "recorded_only",
@@ -368,14 +413,14 @@ def sos_history(
     response.headers["Cache-Control"] = "no-store"
     with database() as db:
         rows = db.execute(
-            """SELECT data, active FROM sos WHERE user_id = ?
-               ORDER BY json_extract(data, '$.timestamp') DESC, id DESC
+            """SELECT data, active, id FROM sos WHERE user_id = ?
+               ORDER BY started DESC, id DESC
                LIMIT ? OFFSET ?""",
             (user_id, limit + 1, offset),
         ).fetchall()
     events = [
         {
-            **json.loads(row["data"]),
+            **read_sos(row,user_id),
             "status": "active" if row["active"] else "resolved",
         }
         for row in rows[:limit]
@@ -386,8 +431,8 @@ def sos_history(
 @app.get("/api/sos/active")
 def active_sos(user_id=Depends(current_user)):
     with database() as db:
-        rows = db.execute("SELECT data FROM sos WHERE user_id = ? AND active = 1", (user_id,)).fetchall()
-    return {"active_alerts": [json.loads(row[0]) for row in rows]}
+        rows = db.execute("SELECT data, id FROM sos WHERE user_id = ? AND active = 1", (user_id,)).fetchall()
+    return {"active_alerts": [read_sos(row,user_id) for row in rows]}
 
 
 @app.get("/api/health")
@@ -401,18 +446,21 @@ def health():
 @app.get("/api/capabilities")
 def capabilities():
     # Configuration availability only: never imply that provider delivery was verified.
-    if __package__:
-        from .arrival_alerts import sms_config, public_origin
-    else:
-        from arrival_alerts import sms_config, public_origin
     return {
         "accounts": True, "backups": True, "private_reports": True, "sos_records": True,
-        "email": bool(os.getenv('AROVATE_SMTP_HOST') and os.getenv('AROVATE_MAIL_FROM')),
-        "arrival_sms": bool(sms_config()), "contact_acknowledgement": bool(public_origin()),
+        "email": email_enabled(),
+        "arrival_sms": sms_enabled(), "contact_acknowledgement": bool(public_origin()),
         "emergency_dispatch": False,
     }
 
 
+@app.get('/api/ready')
+def readiness():
+    with database() as db:
+        ready = worker_ready(db) and not app.state.worker.done()
+    return JSONResponse({'worker_ready':ready}, status_code=200 if ready else 503)
+
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host="0.0.0.0", port=8001, access_log=False, limit_concurrency=64)
