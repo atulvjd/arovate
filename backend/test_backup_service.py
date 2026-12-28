@@ -46,6 +46,18 @@ class BackupServiceTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             service.restore(archive, self.source)
 
+    def test_restore_drops_stale_access_without_mutating_live_database(self):
+        tables = ('sessions', 'email_codes', 'arrival_ack_tokens', 'worker_health')
+        with closing(sqlite3.connect(self.source)) as db, db:
+            for table in tables:
+                db.execute(f'CREATE TABLE {table}(value TEXT)')
+                db.execute(f"INSERT INTO {table} VALUES ('synthetic')")
+        service.restore(service.snapshot(self.source, self.directory), self.target)
+        for path, expected in ((self.source, 1), (self.target, 0)):
+            with closing(sqlite3.connect(path)) as db:
+                for table in tables:
+                    self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], expected)
+
     def test_wrong_keys_and_corrupt_archive_leave_no_destination(self):
         archive = service.snapshot(self.source, self.directory)
         for key in ('AROVATE_DATA_KEY', 'AROVATE_BACKUP_KEY'):

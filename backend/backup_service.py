@@ -94,6 +94,16 @@ def restore(source, destination):
         publish(candidate, payload)
         with closing(sqlite3.connect(candidate)) as db:
             verify(db)
+            # Never resurrect authentication or acknowledgement links from a snapshot.
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            with db:
+                for table in ('sessions', 'email_codes', 'arrival_ack_tokens', 'worker_health'):
+                    if table in tables:
+                        db.execute(f'DELETE FROM {table}')
+            # Publish a standalone file even for archives captured in WAL mode.
+            if db.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
+                raise ValueError('Cannot finalize restored database')
+            verify(db)
         os.link(candidate, destination)
 
 
