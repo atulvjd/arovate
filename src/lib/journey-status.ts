@@ -36,6 +36,10 @@ export function validateArrival(value: Arrival, id?: string, expected?: Status) 
   if (!value || typeof value.id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(value.id)
     || (id && value.id !== id) || (expected && value.status !== expected)
     || !Object.prototype.hasOwnProperty.call(statusLabels, value.status)
+    || (value.backup_status != null && !Object.prototype.hasOwnProperty.call(statusLabels, value.backup_status))
+    || (value.acknowledged_at != null && (!Number.isFinite(value.acknowledged_at) || value.acknowledged_at <= 0))
+    || typeof value.deadline !== 'string' || typeof value.alert_after !== 'string'
+    || Date.parse(value.alert_after) - Date.parse(value.deadline) !== 600_000
     || typeof value.stop !== 'string' || typeof value.phone !== 'string'
     || !Number.isFinite(Date.parse(value.deadline)) || !Number.isFinite(Date.parse(value.alert_after))) {
     throw new Error('The server did not confirm this journey. Refresh before retrying.');
@@ -45,5 +49,16 @@ export function validateArrival(value: Arrival, id?: string, expected?: Status) 
 
 export function approved(phones: string[] | undefined, number: string) {
   const phone = number.replace(/[\s()-]/g, '');
-  return /^\+[1-9]\d{7,14}$/.test(phone) && (phones === undefined || (Array.isArray(phones) && phones.includes(phone)));
+  return /^\+[1-9]\d{7,14}$/.test(phone) && (Array.isArray(phones) && phones.includes(phone));
+}
+
+export function confirmSchedule(saved: Arrival, id: string,
+  request: Pick<Arrival, 'stop' | 'deadline' | 'phone' | 'backup_phone' | 'cab' | 'latitude' | 'longitude'>) {
+  validateArrival(saved, id, 'scheduled');
+  if (saved.phone !== request.phone || saved.backup_phone !== request.backup_phone
+    || saved.stop !== request.stop.trim().replace(/\s+/g, ' ') || saved.cab !== request.cab
+    || saved.latitude !== request.latitude || saved.longitude !== request.longitude
+    || Date.parse(saved.deadline) !== Date.parse(request.deadline)) {
+    throw new Error('The server returned different journey details. Check the schedule before retrying.');
+  }
 }

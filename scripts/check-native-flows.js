@@ -17,14 +17,23 @@ function loadLibrary(name, context = {}) {
 }
 
 async function checkJourneyStatus() {
-  const { approved, countdown, validateArrival, backupLabel } = loadLibrary('journey-status');
+  const { approved, confirmSchedule, countdown, validateArrival, backupLabel } = loadLibrary('journey-status');
   const now = Date.UTC(2026, 1, 1, 10);
   const arrival = {
-    id: 'sample', phone: '+15550100001', stop: 'Demo stop', status: 'scheduled',
+    id: 'sample', backup_phone: null, cab: '', latitude: null, longitude: null, phone: '+15550100001', stop: 'Demo stop', status: 'scheduled',
     deadline: new Date(now).toISOString(), alert_after: new Date(now + 600000).toISOString(),
   };
   assert.ok(approved([arrival.phone], '+1 (555) 010-0001'));
   assert.equal(approved([], arrival.phone), false);
+  assert.equal(approved(undefined, arrival.phone), false);
+  confirmSchedule(arrival, 'sample', { ...arrival, stop: 'Demo   stop' });
+  for (const change of [{ phone: '+15550100002' }, { backup_phone: arrival.phone }, { stop: 'Other' },
+    { latitude: 1 }, { cab: 'Other' }, { deadline: new Date(now + 1000).toISOString() }]) {
+    assert.throws(() => confirmSchedule(arrival, 'sample', { ...arrival, ...change }), /different journey/);
+  }
+  for (const change of [{ backup_status: 'unknown' }, { acknowledged_at: 'yes' }, { alert_after: arrival.deadline }]) {
+    assert.throws(() => validateArrival({ ...arrival, ...change }), /did not confirm/);
+  }
   assert.match(countdown(arrival, now - 1000), /Arrival in 00:00:01/);
   assert.match(countdown(arrival, now), /Grace period left 00:10:00/);
   assert.match(countdown(arrival, now + 600000), /Refresh/);

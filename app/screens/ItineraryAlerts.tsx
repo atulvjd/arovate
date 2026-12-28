@@ -13,7 +13,7 @@ import { isDateOnly, uniqueId } from '../../src/lib/validation';
 import { useAppStore } from '../../src/store/use-app-store';
 import { useAuthStore } from '../../src/store/use-auth-store';
 
-import { type Arrival, type Overview, approved, backupLabel, countdown, statusLabels, validateArrival } from '../../src/lib/journey-status';
+import { type Arrival, type Overview, approved, backupLabel, confirmSchedule, countdown, statusLabels, validateArrival } from '../../src/lib/journey-status';
 import { signalArrivalChange } from '../../src/hooks/use-arrival-reminders';
 
 function Countdown({ arrival }: { arrival: Arrival }) {
@@ -162,7 +162,7 @@ function JourneyScreen({ token }: { token: string | null }) {
         { text: backupPhone ? 'Both agreed · schedule' : 'Contact agreed · schedule', onPress: () => run(async () => {
           const saved = await apiRequest<Arrival>(`/api/arrivals/${id}`, { method: 'PUT', token, body: { id, ...body } });
           if (useAuthStore.getState().token !== token) return '';
-          validateArrival(saved, id, 'scheduled');
+          confirmSchedule(saved, id, body);
           signalArrivalChange();
           Alert.alert('Server accepted journey', `${saved.stop} · ${new Date(saved.deadline).toLocaleString()}. Confirm arrival online before the alert time.`);
           requestVersion.current++;
@@ -235,7 +235,7 @@ function JourneyScreen({ token }: { token: string | null }) {
           <AppButton title="Refresh alert status" variant="ghost" disabled={busy} onPress={() => refresh()} />
           <Text accessibilityLiveRegion="polite" style={styles.copy}>{syncError ? 'Server status unavailable. Showing the last known information.' : lastSync ? 'Connected at last refresh' : 'Checking server…'}{lastSync ? ` · Last sync ${new Date(lastSync).toLocaleString()}` : ''}</Text>
           {!!syncError && <Text style={styles.status}>{syncError} Arrival requires online confirmation. Call your contact directly if needed.</Text>}
-          {data?.worker_ready === false && <Text accessibilityRole="alert" style={styles.status}>Alert processing may be delayed. Contact your trusted person directly.</Text>}
+          {data && data.worker_ready !== true && <Text accessibilityRole="alert" style={styles.status}>Alert processing may be delayed. Contact your trusted person directly.</Text>}
           {data && !data.sms_configured && <Text style={styles.copy}>Automatic SMS is unavailable on this server.</Text>}
           {data?.arrivals.map(arrival => (
             <Card key={arrival.id} style={styles.card}>
@@ -276,7 +276,7 @@ function JourneyScreen({ token }: { token: string | null }) {
               )}
             </Card>
           ))}
-          {data?.sms_configured && (
+          {data?.sms_configured === true && (
             <Card style={styles.card}>
               <Text accessibilityRole="header" style={styles.heading}>Start a cab journey or add a stop</Text>
               <Text style={styles.copy}>Enter the time using this phone’s current time zone.</Text>
@@ -307,7 +307,7 @@ function JourneyScreen({ token }: { token: string | null }) {
                 {eligible.filter(item => item.id !== contactId && item.phone.replace(/[\s()-]/g, '') !== contact?.phone.replace(/[\s()-]/g, '')).map(item => <AppButton key={item.id} title={`${item.name} · ${item.phone}`} variant={item.id === backupContactId ? 'primary' : 'ghost'} onPress={() => setBackupContactId(item.id)} />)}
               </>}
               <AppButton title="Manage trusted contacts" variant="ghost" onPress={() => router.push('/screens/ManageContacts')} />
-              <AppButton title="Review and schedule alert" loading={busy} disabled={!!syncError || data.worker_ready === false || !eligible.length} onPress={schedule} />
+              <AppButton title="Review and schedule alert" loading={busy} disabled={!!syncError || data.worker_ready !== true || !eligible.length} onPress={schedule} />
             </Card>
           )}
         </>
