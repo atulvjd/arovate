@@ -5,8 +5,8 @@
 4. **Architecture** — [Single-host design and contracts](ARCHITECTURE.md). One durable SQLite volume, one API process with worker and scheduled snapshot task. Revisit before higher volume.
 5. **Security** — [Threat model](SECURITY_REVIEW.md). Added encrypted journey and SOS payloads, invite-only hosted registration, restricted live modes, payload limits and route-template logs.
 6. **Changed files** — backend/server.py, arrival_alerts.py, runtime.py, account_recovery.py, backup_service.py, monitor.py, tests, deployment assets, app/screens, src/hooks and libraries, app.json, eas.json, release scripts, package metadata, workflow, README and the v1.1 documents. Run `git diff --name-status c5d0dbc HEAD` for the complete list.
-7. **Commits** — 7245d99 baseline and local file hygiene, 17f18e2 backend and recovery, ce088ad mobile, 80d1f5f CI and staging. The final documentation commit contains this report.
-8. **Checks** — [Test evidence](TEST_REPORT.md). 35 backend tests passed. TypeScript, lint, simulated native flows, prebuild, native configuration, iOS export, npm and Python audits passed. Local limited pattern scan found no matching keys. No live contacts used.
+7. **Commits** — 7245d99 baseline and local file hygiene, 17f18e2 backend and recovery, ce088ad mobile, 80d1f5f CI and staging. Follow-up changes cover backup expiry, restore revocation, archive and delivery monitoring, historical scanning and mobile confirmation checks. See [validation evidence](TEST_REPORT.md).
+8. **Checks** — [Test evidence](TEST_REPORT.md). 38 backend tests passed. TypeScript, lint, simulated native flows, prebuild, native configuration, iOS export, npm and Python audits passed. Local limited pattern scan found no matching keys. No live contacts used.
 9. **Infrastructure** — [Staging](DEPLOYMENT.md) and [runbook](OPERATIONS_RUNBOOK.md) prepared. [GitHub Actions on f064c0e](https://github.com/atulvjd/arovate/actions/runs/52162240403) passed backend, mobile, container restart and current-tree secret checks. Hosted persistence and external alerting remain unverified.
 10. **Live integrations** — Explicitly disabled by default. Follow [live validation](PILOT_CHECKLIST.md) only with approval.
 11. **iPhone** — [TestFlight and device acceptance](IPHONE_ACCEPTANCE.md). Native project generation succeeded. No signed binary or physical acceptance evidence.
@@ -28,10 +28,10 @@ npm run dev
 
 | Gate | State | Evidence missing |
 |---|---|---|
-| A · Code | Local checks passed, review pending | Historical exposure triage |
+| A · Code | Local checks passed, review pending | Owner review of repository access and any external copies. Reachable history passed automated scanning. |
 | B · Infrastructure | PARTIALLY IMPLEMENTED | Independent HTTPS host, outage drill, alerting, external restore |
 | C · Communications | IMPLEMENTED — LIVE VERIFICATION PENDING | Consented receipts, acknowledgement suppression, failure and real inbox evidence |
 | D · Native | BLOCKED | Signed install and device matrix |
 | E · Privacy and operations | PARTIALLY IMPLEMENTED | Named operator, approved retention, support details, verified ingress redaction |
 
-16. **Next action** — Review credentials history privately. Once hosting is approved, deploy the reviewed revision to isolated staging with providers disabled and rehearse recovery. Only then run authorized live and signed-device validation. Public distribution needs a separate decision.
+16. **Next action** — Review repository access and any external copies privately. Once hosting is approved, deploy the reviewed revision to isolated staging with providers disabled and rehearse recovery. Only then run authorized live and signed-device validation. Public distribution needs a separate decision.

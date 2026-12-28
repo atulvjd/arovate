@@ -1,8 +1,8 @@
-Baseline passed. Integration in progress.
+Local integration passed. Live and signed-device evidence remains outstanding.
 
-Removed legacy environment, log and bytecode files from the index only. Historical contents need owner review and rotation before sharing.
+Removed legacy environment, log and bytecode files from the index only. Current and reachable historical trees passed automated scanning. Review any exposures outside the scanned refs separately.
 
-Backend integration complete locally. Worker claim races, callback verification, memory email, API limits, storage migration, restart processing and encrypted snapshot recovery tested with synthetic data. 35 backend tests pass. No network providers enabled.
+Backend integration complete locally. Worker claim races, callback verification, memory email, API limits, storage migration, restart processing and encrypted snapshot recovery tested with synthetic data. 38 backend tests pass. No network providers enabled.
 
 Mobile integration passed TypeScript, lint, simulated native and offline flows, isolated native prebuild and plist validation. App version 1.1.0. Physical device pending.
 

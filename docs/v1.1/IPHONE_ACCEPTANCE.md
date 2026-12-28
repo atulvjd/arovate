@@ -1,5 +1,5 @@
 # TestFlight and iPhone evidence
-Status BLOCKED. Record tester alias, device model, OS, application version, build, UTC window, network type, result and redacted evidence for every case.
+Status BLOCKED. Review the [privacy disclosure worksheet](PRIVACY_INVENTORY.md). Record tester alias, device model, OS, application version, build, UTC window, network type, result and redacted evidence for every case.
 
 Use a dedicated Expo project and Apple team with com.arovate.safety. Check the remote build counter before signing. Use the development Debug simulator profile with Metro, simulator for a standalone simulator build, preview for registered internal devices and production for a store-signed archive. Supply the three HTTPS public URLs to the selected EAS environment. No server keys belong in Expo.
 

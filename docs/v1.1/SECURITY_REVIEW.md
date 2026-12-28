@@ -3,7 +3,7 @@ Scope is source review and defensive regression testing of the pilot API and mob
 
 | Exposure | Controls and remaining action |
 |---|---|
-| High · credential history | Two .env files, bytecode and a log were tracked previously. Removed from current index only. Owner must inspect history privately, rotate any exposed credentials and review repository visibility. No history rewrite. |
+| High · credential history | Two .env files, bytecode and a log were tracked previously. Removed from current index only. Historical environment entries contained endpoint URLs. No URL username or query was found in the inspected entries. Redacted Gitleaks checks passed for reachable history and the current tree. Review repository visibility, external copies and any previously shared credentials separately. No history rewrite. |
 | High · lost device or compromised server | The native session uses secure storage. Profile and recordings remain app-local without additional encryption. Require locked tester devices and invented data. Operator access to runtime keys permits decryption. Archive and data keys must be separated from the disk. |
 | High · missed or duplicate contacts | Per-owner consent allowlist, strict boolean, numeric format, account quota, atomic claim, signed receipts, monotonic terminal state and no ambiguous retries. Operator must verify number ownership, consent and revocation. A forwarded link can suppress an unclaimed backup. |
 | High · logs and bearer links | Random links are stored as digests, expire, and require POST. Disable host path capture, tracing, analytics and error payloads. Worker logs omit provider bodies. Test proxy logs with synthetic invalid tokens before enabling live mode. |
