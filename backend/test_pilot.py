@@ -25,6 +25,24 @@ class Pilot(unittest.TestCase):
         mail.mailbox.clear()
         self.addCleanup(mail.mailbox.clear)
 
+    def test_monitor_detects_stale_archive_and_stuck_receipts(self):
+        server.init_database()
+        path = Path(server.DB_PATH)
+        with server.database() as db:
+            db.execute("INSERT INTO users VALUES ('tester','test@example.test','dummy')")
+            db.execute("""INSERT INTO arrival_checks(owner,id,stop,traveler,deadline,phone,status,claimed_at)
+                VALUES ('tester','a','stop','traveller',?,'+12025550100','submitted',?)""",
+                (time.time()-5000, time.time()-4000))
+        self.assertEqual(monitor.report(path)['stalled'], 1)
+        self.assertIsNone(monitor.report(path)['archive_ok'])
+        directory = self.root/'archives'
+        with patch.dict(os.environ, {'AROVATE_BACKUP_DIR':str(directory)}):
+            self.assertFalse(monitor.report(path)['archive_ok'])
+            archive = backup_service.snapshot(path, directory)
+            self.assertTrue(monitor.report(path)['archive_ok'])
+            os.utime(archive, (1, 1))
+            self.assertFalse(monitor.report(path)['archive_ok'])
+
     def test_memory_mail_throttle_and_failure(self):
         with TestClient(server.app) as c:
             email = 'example@example.test'
