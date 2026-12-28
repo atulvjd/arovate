@@ -65,6 +65,24 @@ class ArrivalTests(unittest.TestCase):
     def current(self):
         return self.client.get("/api/arrivals").json()["arrivals"][0]
 
+    def test_expired_backup_is_audited_and_never_sent(self):
+        from backend.retention import clean
+        self.assertEqual(self.schedule().status_code, 200)
+        alerts.process_next(self.db, lambda *_: 'delivered', self.due)
+        cutoff = self.due + alerts.MAX_SEND_DELAY_SECONDS
+        with patch('time.time', return_value=cutoff + 86401):
+            self.assertEqual(clean(self.path, 1), 0)
+        send = Mock()
+        self.assertFalse(alerts.process_backup(self.db, send, cutoff))
+        self.assertFalse(alerts.process_backup(self.db, send, cutoff + 1))
+        send.assert_not_called()
+        self.assertEqual(self.current()['backup_status'], 'expired')
+        with self.db() as db:
+            count = db.execute("SELECT count(*) FROM arrival_events WHERE channel='backup' AND status='expired'").fetchone()[0]
+            self.assertEqual(count, 1)
+        with patch('time.time', return_value=cutoff + 86401):
+            self.assertEqual(clean(self.path, 1, apply=True), 1)
+
     def test_authority_and_readiness(self):
         self.assertEqual(self.client.get("/api/arrivals").json()["approved_phones"], ["+12025550101", "+12025550102"])
         for changes, code in [({"phone": "123"}, 422), ({"consent": False}, 403), ({"consent": "true"}, 422),

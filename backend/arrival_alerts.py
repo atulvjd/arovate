@@ -552,6 +552,10 @@ def process_backup(database, send=submit_sms, timestamp=None):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("UPDATE arrival_checks SET backup_status = 'unconfirmed', backup_failure_reason = 'interrupted' WHERE backup_status = 'submitting' AND backup_claimed_at < ?", (now - 120,))
+        db.execute("""UPDATE arrival_checks SET backup_status='expired', backup_failure_reason='window_elapsed'
+                      WHERE backup_phone IS NOT NULL AND backup_status IS NULL AND acknowledged_at IS NULL
+                      AND status IN ('submitted','delivered','failed','unconfirmed') AND deadline <= ?""",
+                   (now - GRACE_SECONDS - MAX_SEND_DELAY_SECONDS,))
         row = db.execute(
             """SELECT * FROM arrival_checks WHERE backup_phone IS NOT NULL AND backup_status IS NULL
                AND acknowledged_at IS NULL AND status IN ('submitted','delivered','failed','unconfirmed')
